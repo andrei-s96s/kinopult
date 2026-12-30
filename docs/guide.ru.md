@@ -1,6 +1,6 @@
 # Инструкция по КиноПульту
 
-[К README](../README.md)
+[К README](../README.md) · [Как установить и настроить Seedpipe](seedpipe-setup.ru.md)
 
 ## Быстрый старт
 

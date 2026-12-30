@@ -6,6 +6,12 @@
 
 ![Pause screensaver demo with synthetic data](docs/assets/pause-preview.png)
 
+## Why Seedpipe rather than TorrServer?
+
+TorrServer is a mature streaming server and can remain installed for regular Lampa playback. KinoPult builds on Seedpipe’s per-file resume and watched state, adaptive prebuffer, diagnostics, token-authenticated API and expiring playback links. Its API is not interchangeable with TorrServer’s. This is a feature and integration choice, not a claim of universal speed superiority.
+
+[Seedpipe setup and configuration (Russian)](docs/seedpipe-setup.ru.md) · [Official English installation guide](https://github.com/lieranderl/seedpipe/blob/v1.4.0/docs/install.md) · [Configuration and lifecycle](https://github.com/lieranderl/seedpipe/blob/v1.4.0/docs/guide.md#configuration-and-lifecycle).
+
 ## Install
 
 1. Install [Seedpipe](https://github.com/lieranderl/seedpipe) on a device you control and start it.
