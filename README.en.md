@@ -36,6 +36,8 @@ The token is not the short pairing code. This beta uses the management token rat
 
 ## Privacy and compatibility
 
+> **Plugin download privacy.** In the [examined Lampa source](https://github.com/yumata/lampa-source/blob/b0d346324d3a87f4669136a2df98d64608f52be5/src/core/plugins.js#L141-L162), Lampa itself adds email (Base64-encoded, if signed in to CUB), logged, origin and reset parameters to non-IP plugin URLs before the JS runs. The file host may receive them. KinoPult does not use these parameters. [Self-host the file at a private IPv4 address](docs/self-hosting.md#english) to avoid sending them to the external plugin host on that Lampa build. Other builds may behave differently.
+
 GitHub Pages distributes only static plugin code. Your Seedpipe server remains under your control; playback and management calls go directly to the configured origin. No official plugin token is reused; the credential is bound to the address entered in KinoPult's local Lampa settings. No analytics or telemetry is included in KinoPult. Other Lampa features and providers remain subject to their own privacy terms. Never include tokens, raw viewing histories or magnet links in bug reports.
 
 Browser local-network access and CORS rules still apply. The script's hosting origin is not the page origin. Trusted LAN, supported TV wrapper or authenticated HTTPS is required. Do not weaken browser protections to install this beta.

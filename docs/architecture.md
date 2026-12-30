@@ -6,7 +6,7 @@ KinoPult is an independent client-side extension derived from the Seedpipe Lampa
 
 ~~~mermaid
 flowchart LR
-    G["GitHub Pages<br/>versioned JS"] -->|"install code"| L["Lampa / KinoPult<br/>on the user's device"]
+    G["GitHub Pages or<br/>user-hosted versioned JS"] -->|"install code"| L["Lampa / KinoPult<br/>on the user's device"]
     L -->|"local authenticated API"| S["User-operated Seedpipe"]
     S -->|"signed playback URL"| L
     L -->|"resume / watched"| S
@@ -25,3 +25,5 @@ flowchart LR
 ## Privacy boundary
 
 KinoPult itself does not report analytics, viewing history or credentials to a KinoPult backend. User-controlled Lampa and Seedpipe settings remain subject to their own privacy policies. Do not add logging that exposes credentials, signed links, real media titles or network addresses.
+
+The [examined Lampa loader](https://github.com/yumata/lampa-source/blob/b0d346324d3a87f4669136a2df98d64608f52be5/src/core/plugins.js#L141-L162) can add an encoded account email and other page metadata to domain-based script download URLs before extension code executes. That HTTP request is outside KinoPult’s runtime boundary. [Self-hosting](self-hosting.md#english) at a literal private IPv4 address avoids this parameter injection in the examined build. HTTP is not encrypted; use a trusted network and do not bypass browser protections.
