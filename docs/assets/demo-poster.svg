@@ -1,0 +1,10 @@
+<svg width="400" height="600" viewBox="0 0 400 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Fictional film poster">
+  <defs><linearGradient id="night" x1="0" y1="0" x2=".85" y2="1"><stop stop-color="#073624"/><stop offset="1" stop-color="#040b08"/></linearGradient><radialGradient id="moon"><stop stop-color="#bfdcc6"/><stop offset="1" stop-color="#80a88c"/></radialGradient></defs>
+  <rect width="400" height="600" fill="url(#night)"/><circle cx="290" cy="132" r="68" fill="url(#moon)" opacity=".9"/>
+  <path d="M0 398L115 208L203 348L296 231L400 380V600H0Z" fill="#1e4d37"/>
+  <path d="M0 426L72 325L150 402L210 297L320 415L400 331V600H0Z" fill="#143725"/>
+  <path d="M0 510L66 468L156 494L242 437L355 489L400 462V600H0Z" fill="#071d13"/>
+  <text x="34" y="78" fill="#b3d2bd" font-family="Arial,sans-serif" font-size="12" letter-spacing="3">ВЫМЫШЛЕННЫЙ СЕРИАЛ</text>
+  <text x="34" y="525" fill="#e0f2e5" font-family="Arial,sans-serif" font-size="38" font-weight="700">ЗЕЛЁНЫЙ</text>
+  <text x="34" y="568" fill="#e0f2e5" font-family="Arial,sans-serif" font-size="38" font-weight="700">ГОРИЗОНТ</text>
+</svg>

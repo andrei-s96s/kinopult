@@ -1,0 +1,17 @@
+name: Feature request / Идея
+description: Suggest a useful improvement for KinoPult
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to improve? / Что хотелось бы улучшить?
+      description: Describe the TV workflow and why the improvement would help.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Possible behavior / Как это могло бы работать?
+    validations:
+      required: false

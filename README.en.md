@@ -1,0 +1,53 @@
+# KinoPult for Lampa
+
+**0.1.0 beta 1** — an independent, TV-first extension for your own Seedpipe server.
+
+[Русский README](README.md) · [Install page](https://andrei-s96s.github.io/kinopult/)
+
+![Pause screensaver demo with synthetic data](docs/assets/pause-preview.png)
+
+## Install
+
+1. Install [Seedpipe](https://github.com/lieranderl/seedpipe) on a device you control and start it.
+2. Disable the original Seedpipe Lampa extension if installed; do not run both integrations together.
+3. In Lampa → Settings → Extensions → Add plugin, enter the pinned beta URL:
+
+   https://andrei-s96s.github.io/kinopult/v0.1.0-beta.1/kinopult.js
+
+4. Restart Lampa. Open **KinoPult · Seedpipe** settings, enter your own server origin and its management token, then test the connection. For Seedpipe on the same device use http://127.0.0.1:7373; on a separate LAN server use its actual address.
+5. Select Seedpipe on a media card. Regular Lampa playback remains available.
+
+The token is not the short pairing code. This beta uses the management token rather than the two-digit pairing flow. See the [upstream Lampa guide](https://github.com/lieranderl/seedpipe/blob/main/docs/lampa.md) for networking, local API access and platform-specific setup. Enable LAN control only on a trusted network. Use HTTPS for remote access; the extension never requires Internet port forwarding.
+
+## Features
+
+- Continue watching, exact next episode and separate watched history with duplicate releases suppressed.
+- Manual watched marking (long OK), precise completion in the HTML video player, safe resume synchronization.
+- Season selection, metadata frames when available, poster preloading and buffer diagnostics.
+- A forest-green pause screensaver after 60 seconds of inactivity in the supported Seedpipe player. Other Lampa screensavers remain unchanged.
+- Shared, bounded read-only metadata requests with on-demand history loading.
+- Standard Lampa search and My Torrents are not replaced unless the user explicitly enables that behavior.
+
+## Privacy and compatibility
+
+GitHub Pages distributes only static plugin code. Your Seedpipe server remains under your control; playback and management calls go directly to the configured origin. No official plugin token is reused; the credential is bound to the address entered in KinoPult's local Lampa settings. No analytics or telemetry is included in KinoPult. Other Lampa features and providers remain subject to their own privacy terms. Never include tokens, raw viewing histories or magnet links in bug reports.
+
+Browser local-network access and CORS rules still apply. The script's hosting origin is not the page origin. Trusted LAN, supported TV wrapper or authenticated HTTPS is required. Do not weaken browser protections to install this beta.
+
+The integration originated with Seedpipe 1.4.0 and modern Lampa 3.x on a personal Mac/TV setup. This portable release is tested in a simulated Lampa/API environment, not on every physical Android TV, webOS or Tizen device. Newer Seedpipe API versions and external players need real-device testing. UI is currently Russian. Unsupported optional TV features fall back where possible.
+
+Use the pinned version above for predictability. The rolling beta lives at /beta/kinopult.js. /kinopult.js currently aliases the public beta; there is no stable release yet.
+
+## Development
+
+~~~sh
+npm run build
+npm run check
+npm test
+~~~
+
+Tests use synthetic data, no live server, no media access and no real credentials. Demo images use fictional content and illustrate layout, not hardware compatibility.
+
+## License
+
+Independent modified integration from [Seedpipe v1.4.0](https://github.com/lieranderl/seedpipe/tree/v1.4.0), integrations/lampa/seedpipe.js. Copyright 2026 The seedpipe authors and KinoPult contributors. Apache-2.0: see [LICENSE](LICENSE), [NOTICE](NOTICE), and upstream release [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt). Not an official or endorsed release of Seedpipe or Lampa. Contains no media, torrent index, credentials or public server. Use only material you are entitled to access.

@@ -1,0 +1,10 @@
+import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../src/kinopult.js',import.meta.url),'utf8');
+const tests=readFileSync(new URL('../tests/test.cjs',import.meta.url),'utf8');
+const allowed=new Set(['127.0.0.1','192.168.1.50','192.0.2.10','0.0.0.0']);
+const ips=(source+'\n'+tests).match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g)||[];
+for(const address of ips) if(!allowed.has(address)) throw Error('Unreviewed IPv4 literal: '+address);
+if (/\/Users\/|\/home\/(?:[a-z0-9_.-]+)\/|(?:^|\s)SEEDPIPE_TOKEN\s*=\s*["']?[a-z0-9]{12,}|gh[pousr]_[A-Za-z0-9_]{20,}/im.test(source+'\n'+tests)) throw Error('Potential personal path or secret');
+if(!source.includes('SPDX-License-Identifier: Apache-2.0') || !source.includes('KinoPult contributors')) throw Error('Missing attribution');
+for(const file of ['LICENSE','NOTICE','THIRD-PARTY-LICENSES.txt']) if(!readFileSync(new URL('../'+file,import.meta.url),'utf8').trim()) throw Error('Missing '+file);
+console.log('Public-source checks passed');

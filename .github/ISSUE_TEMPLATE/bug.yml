@@ -1,0 +1,34 @@
+name: Bug report / Ошибка
+description: Report a reproducible problem without sharing private data
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never include tokens, signed playback URLs, torrent links, viewing history or personal network details. / Не прикладывайте токены, ссылки потоков, историю просмотра или персональные настройки сети.
+  - type: input
+    id: version
+    attributes:
+      label: KinoPult version
+      placeholder: 0.1.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Lampa build, Seedpipe version, TV/OS
+      placeholder: Lampa 3.x / Seedpipe 1.x / device and OS
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps, expected and actual behavior / Шаги, ожидание и результат
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted error or demo screenshot / Обезличенная ошибка или макет
+    validations:
+      required: false
