@@ -16,9 +16,11 @@ TorrServer is a mature streaming server and can remain installed for regular Lam
 
 1. Install [Seedpipe](https://github.com/lieranderl/seedpipe) on a device you control and start it.
 2. Disable the original Seedpipe Lampa extension if installed; do not run both integrations together.
-3. In Lampa → Settings → Extensions → Add plugin, enter the pinned beta URL:
+3. In Lampa → Settings → Extensions → Add plugin, enter the **permanent update URL**:
 
-   https://andrei-s96s.github.io/kinopult/v0.1.0-beta.1/kinopult.js
+   https://andrei-s96s.github.io/kinopult/kinopult.js
+
+   For a fixed beta 1, use the [pinned release URL](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.1/kinopult.js).
 
 4. Restart Lampa. Open **KinoPult · Seedpipe** settings, enter your own server origin and its management token, then test the connection. For Seedpipe on the same device use http://127.0.0.1:7373; on a separate LAN server use its actual address.
 5. Select Seedpipe on a media card. Regular Lampa playback remains available.
@@ -44,7 +46,7 @@ Browser local-network access and CORS rules still apply. The script's hosting or
 
 The integration originated with Seedpipe 1.4.0 and modern Lampa 3.x on a personal Mac/TV setup. This portable release is tested in a simulated Lampa/API environment, not on every physical Android TV, webOS or Tizen device. Newer Seedpipe API versions and external players need real-device testing. UI is currently Russian. Unsupported optional TV features fall back where possible.
 
-Use the pinned version above for predictability. The rolling beta lives at /beta/kinopult.js. /kinopult.js currently aliases the public beta; there is no stable release yet.
+The permanent URL https://andrei-s96s.github.io/kinopult/kinopult.js serves the current public release and stays the same across updates. Fully restart Lampa after a new release; caching may delay the download. The fixed version URL remains available for rollback and predictable upgrades. Do not install both URLs at once. The separate /beta/kinopult.js channel currently serves the same beta. There is no stable release yet.
 
 ## Development
 
