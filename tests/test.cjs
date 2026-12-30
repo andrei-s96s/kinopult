@@ -52,10 +52,11 @@ test('existing native rating remains in place',()=>{
     const touched=[];
     const start={length:1,first(){return this},addClass:v=>touched.push(v),find:selector=>selector.includes('__title')?exists:selector==='.rate--tmdb'?exists:missing};
     const root={addClass:v=>touched.push(v),find:selector=>selector==='.full-start-new,.full-start'?start:missing};
-    const original=context.$;
+    const original=context.$, originalField=Lampa.Storage.field;
+    Lampa.Storage.field=k=>k==='kinopult_hero';
     context.$=()=>{throw Error('must not inject extra rating')};
     try {t.addKinoCard({object:{activity:{render:()=>root}},data:{movie:{vote_average:8,vote_count:100}}});}
-    finally {context.$=original;}
+    finally {context.$=original;Lampa.Storage.field=originalField;}
     assert.deepStrictEqual(touched,['kinopult-card','kinopult-card']);
 });
 
