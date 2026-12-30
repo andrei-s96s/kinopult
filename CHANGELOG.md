@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.2
+
+- Deeper, nearly-black forest green for KinoPult's own progress, preloader and pause screens.
+- Card buttons, native ratings, navigation focus and torrent/file rows follow the original Lampa theme; no playback, server or token changes.
+- Added regression checks for style isolation and existing native ratings.
+
 ## 0.1.0-beta.1
 
 First independent public beta:

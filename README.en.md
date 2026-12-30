@@ -20,7 +20,7 @@ TorrServer is a mature streaming server and can remain installed for regular Lam
 
    https://andrei-s96s.github.io/kinopult/kinopult.js
 
-   For a fixed beta 1, use the [pinned release URL](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.1/kinopult.js).
+   For a fixed beta 2, use the [pinned release URL](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.2/kinopult.js); [beta 1](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.1/kinopult.js) remains available for rollback.
 
 4. Restart Lampa. Open **KinoPult · Seedpipe** settings, enter your own server origin and its management token, then test the connection. For Seedpipe on the same device use http://127.0.0.1:7373; on a separate LAN server use its actual address.
 5. Select Seedpipe on a media card. Regular Lampa playback remains available.
@@ -32,7 +32,7 @@ The token is not the short pairing code. This beta uses the management token rat
 - Continue watching, exact next episode and separate watched history with duplicate releases suppressed.
 - Manual watched marking (long OK), precise completion in the HTML video player, safe resume synchronization.
 - Season selection, metadata frames when available, poster preloading and buffer diagnostics.
-- A forest-green pause screensaver after 60 seconds of inactivity in the supported Seedpipe player. Other Lampa screensavers remain unchanged.
+- A deep forest-green pause screensaver after 60 seconds of inactivity in the supported Seedpipe player. Other Lampa screensavers remain unchanged.
 - Shared, bounded read-only metadata requests with on-demand history loading.
 - Standard Lampa search and My Torrents are not replaced unless the user explicitly enables that behavior.
 
