@@ -45,9 +45,9 @@ import hashlib, zipfile
 def check(data, expected):
     if hashlib.sha256(data).hexdigest() != expected:
         raise SystemExit("SHA-256 mismatch")
-check(Path("kinopult.zip").read_bytes(), "079da5937a2ddf8046ad77eb647848a5cf08ae35b73b6e2fc27b86e46a8e28f6")
+check(Path("kinopult.zip").read_bytes(), "941ec7e7ec21a6ab0f484bd758ffc7870e356a62d2187486eea7b31bd22992c2")
 with zipfile.ZipFile("kinopult.zip") as archive:
-    check(archive.read("kinopult.js"), "6b51f84be157898edcc65d9b6a188402e527a1e4ed13f6deb354b51942268222")
+    check(archive.read("kinopult.js"), "af2149be268cbff16c34d30cd1d456e562698b9de25802cedded88a116c03abf")
     public = Path("public")
     public.mkdir()
     for name in ("kinopult.js", "LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt"):
@@ -77,10 +77,10 @@ $dir = Join-Path $env:USERPROFILE ("kinopult-beta5-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $dir | Out-Null
 $zip = Join-Path $dir 'kinopult.zip'
 Invoke-WebRequest 'https://andrei-s96s.github.io/kinopult/v0.1.0-beta.5/kinopult-0.1.0-beta.5.zip' -OutFile $zip
-if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne '079da5937a2ddf8046ad77eb647848a5cf08ae35b73b6e2fc27b86e46a8e28f6') { throw 'SHA-256 mismatch' }
+if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne '941ec7e7ec21a6ab0f484bd758ffc7870e356a62d2187486eea7b31bd22992c2') { throw 'SHA-256 mismatch' }
 Expand-Archive $zip -DestinationPath (Join-Path $dir 'unpacked')
 $src = Join-Path $dir 'unpacked'
-if ((Get-FileHash (Join-Path $src 'kinopult.js') -Algorithm SHA256).Hash.ToLower() -ne '6b51f84be157898edcc65d9b6a188402e527a1e4ed13f6deb354b51942268222') { throw 'JS SHA-256 mismatch' }
+if ((Get-FileHash (Join-Path $src 'kinopult.js') -Algorithm SHA256).Hash.ToLower() -ne 'af2149be268cbff16c34d30cd1d456e562698b9de25802cedded88a116c03abf') { throw 'JS SHA-256 mismatch' }
 $public = Join-Path $dir 'public'
 New-Item -ItemType Directory $public | Out-Null
 foreach ($name in @('kinopult.js','LICENSE','NOTICE','THIRD-PARTY-LICENSES.txt')) {

@@ -4,8 +4,8 @@
 
 - Explicit Seedpipe access/claim pairing from settings: match the two-digit code, approve on the server, validate the management token at the selected origin before saving.
 - No automatic access requests, redirects, cookie credentials or silent HTTP downgrade; manual token fallback on older clients/servers.
-- Cancel polling on exit, expiry, address or credential change; retain the prior token when denied or verification fails.
-- 56 automated tests, including pairing transport, consent, scope, expiry and cancellation. No real network or physical device actions.
+- Cancel polling on exit, programmatic modal closure, modal overlay, expiry, address or credential change; retain the prior token when denied or verification fails.
+- 59 automated tests, including pairing transport, consent, scope, expiry and cancellation. No real network or physical device actions.
 
 ## 0.1.0-beta.4
 

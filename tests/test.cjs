@@ -3,7 +3,7 @@ const memory=new Map(), requests=[], callbacks={}, noty=[], ajax=[];
 const window={appready:false,location:{protocol:'https:',host:'lampa.example',pathname:'/',href:'https://lampa.example/'},localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)}};
 const Lampa={Storage:{get:(k,d)=>d,field:()=> 'tmdb',set:()=>{}},Listener:{follow(){}},Maker:{module(){return{only(){return {}}}}},Account:{Permit:{child:false}},Activity:{active:()=>({component:'main'})},Controller:{enabled:()=>({name:'content'}),toggle(){}},Select:{show:o=>{callbacks.menu=o}},Noty:{show:t=>noty.push(t)}};
 let s=fs.readFileSync(require('path').join(__dirname,'../src/kinopult.js'),'utf8');
-s=s.replace(/\}\)\(\);\s*$/, 'window.test={kinoPairStart,kinoPairCancel,kinoResumeStartMs,kinoPlayResumeMs,kinoFileStamp,kinoManualProgress,kinoStartAt,kinoAskPlay,kinoWarm,cancelWarm,postTimed,seedTimeline,kinoLocalRead,kinoLocalMerge,kinoLocalSnapshot,kinoLocalHistory,kinoLocalOverlay,kinoRecordPosition,kinoImportResume,kinoImportFiles,kinoLocalFileFor,addKinoStyle,addKinoCard,kinoCompletionId,kinoCompletionMarks,kinoSaveComplete,kinoResumeStamp,kinoIsComplete,kinoShelfCards,kinoBufferCard,kinoFinishPlayback,sendResume,kinoShelfMark,tracked,pending,resumeBusy,sealedPlayback,quickChoice,cardLink,kinoBufferPosterSources,nameSelf,kinoCinemaRows,kinoPauseEligible,kinoPauseInit,kinoDecorateExtensions,kinoLocalExtensionUrl,kinoNormalizeServer,server,token,kinoTokenChanged,kinoServerChanged,rawApi:api,init,kinoCleanEpisodeTitle,kinoPauseTimerInit,kinoCurrentPause,kinoBaseSnapshot,kinoCinemaQueue,kinoCinemaLoad,kinoInvalidateLibrary,setBinding:function(v,d){kinoPauseMediaBinding={video:v,hash:d.torrent_hash,file:Number(d.seedpipe_file_index)}},addKinoCinemaRows,KinoHistoryPage,addKinoHistoryMenu,setShelf:function(){kinoShelfAdded=true}};api=function(method,path,body,ok,fail){requests.push({method,path,body,ok,fail})};})();');
+s=s.replace(/\}\)\(\);\s*$/, 'window.test={kinoPairStart,kinoPairCancel,kinoPairModal,kinoResumeStartMs,kinoPlayResumeMs,kinoFileStamp,kinoManualProgress,kinoStartAt,kinoAskPlay,kinoWarm,cancelWarm,postTimed,seedTimeline,kinoLocalRead,kinoLocalMerge,kinoLocalSnapshot,kinoLocalHistory,kinoLocalOverlay,kinoRecordPosition,kinoImportResume,kinoImportFiles,kinoLocalFileFor,addKinoStyle,addKinoCard,kinoCompletionId,kinoCompletionMarks,kinoSaveComplete,kinoResumeStamp,kinoIsComplete,kinoShelfCards,kinoBufferCard,kinoFinishPlayback,sendResume,kinoShelfMark,tracked,pending,resumeBusy,sealedPlayback,quickChoice,cardLink,kinoBufferPosterSources,nameSelf,kinoCinemaRows,kinoPauseEligible,kinoPauseInit,kinoDecorateExtensions,kinoLocalExtensionUrl,kinoNormalizeServer,server,token,kinoTokenChanged,kinoServerChanged,rawApi:api,init,kinoCleanEpisodeTitle,kinoPauseTimerInit,kinoCurrentPause,kinoBaseSnapshot,kinoCinemaQueue,kinoCinemaLoad,kinoInvalidateLibrary,setBinding:function(v,d){kinoPauseMediaBinding={video:v,hash:d.torrent_hash,file:Number(d.seedpipe_file_index)}},addKinoCinemaRows,KinoHistoryPage,addKinoHistoryMenu,setShelf:function(){kinoShelfAdded=true}};api=function(method,path,body,ok,fail){requests.push({method,path,body,ok,fail})};})();');
 const context={window,document:{currentScript:null},Lampa,requests,console,Date,URL,$:{ajax:o=>{ajax.push(o);return{}}},setTimeout,clearTimeout,setInterval,clearInterval};vm.runInNewContext(s,context);
 const t=window.test, h='a'.repeat(40), h2='b'.repeat(40), h3='c'.repeat(40), now=Date.now(), time=Math.floor(now/1000)-20;
 const link={source:'tmdb',media:'movie',id:'123'};
@@ -328,6 +328,57 @@ test('watched_at after cleared resume wins and stale remote progress cannot resu
         begin();const stale=calls.shift();begin();assert(stale.options.signal.aborted);
         stale.resolve({status:201,url:stale.url,redirected:false,json:()=>Promise.resolve(asked)});await flush();
         assert.equal(status(),'asking');await answer(201,{...asked,code:'56'});assert.equal(reports.at(-1)[1],'56');
+    });
+    // Actual Lampa semantics: close() and closeAll() emit listener events
+    // without onBack, and open() emits preshow before swapping the render.
+    function mockModal(){
+        const handlers={close:[],preshow:[]}, stack=[];
+        let active=null,frame=null,opened=false,updates=0;
+        const emit=(type,event)=>[...handlers[type]].forEach(fn=>fn(event));
+        const oldDollar=context.$;
+        const dollar=()=>({value:'',children:[],text(v){this.value=v;this.children=[];return this},append(v){this.children.push(v);return this}});
+        dollar.ajax=oldDollar.ajax;context.$=dollar;
+        Lampa.Modal={
+            listener:{follow:(event,fn)=>handlers[event].push(fn),remove:(event,fn)=>{handlers[event]=handlers[event].filter(f=>f!==fn)}},
+            open(params){if(opened)stack.push({active,frame});active=params;emit('preshow',{active});frame={identity:params};opened=true},
+            close(){emit('close',{active});opened=false;if(stack.length){({active,frame}=stack.pop());opened=true}},
+            closeAll(){while(stack.length)emit('close',{active:stack.pop().active});if(opened)emit('close',{active});opened=false},
+            render:()=>frame,opened:()=>opened,update(){updates++;throw Error('cannot update top dialog')}
+        };
+        return {handlers,active:()=>active,updates:()=>updates,restore:()=>{context.$=oldDollar}};
+    }
+    await run('programmatic modal close cancels claim without onBack and cleans listeners',async()=>{
+        const m=mockModal();try{
+            t.kinoPairModal();await answer(201,asked);
+            assert.equal(m.active().html.children[0].value,'42');tick(2000);
+            const request=calls[0];Lampa.Modal.close();assert(request.options.signal.aborted);
+            await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+            assert.equal(saved.kinopult_control_token,'OLD-TEST-TOKEN');assert.equal(calls.length,0);
+            assert.equal(m.handlers.close.length,0);assert.equal(m.handlers.preshow.length,0);assert.equal(m.updates(),0);
+        }finally{m.restore()}
+    });
+    await run('modal overlay cancels active verification and never touches replacement dialog',async()=>{
+        const m=mockModal();try{
+            t.kinoPairModal();await answer(201,asked);const pair=m.active();tick(2000);
+            await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+            const request=calls[0],other={html:{value:'unrelated'}};
+            Lampa.Modal.open(other);assert(request.options.signal.aborted);
+            await answer(200,[]);assert.strictEqual(m.active(),other);assert.equal(other.html.value,'unrelated');
+            assert.equal(saved.kinopult_control_token,'OLD-TEST-TOKEN');assert.equal(pair.html.children.length,0);
+            assert(pair.html.value.includes('отменено'));assert.equal(m.updates(),0);
+            Lampa.Modal.close();assert.strictEqual(m.active(),pair);
+            assert.equal(m.handlers.close.length,0);assert.equal(m.handlers.preshow.length,0);
+        }finally{m.restore()}
+    });
+    await run('closeAll and visible cancel button terminate without stale write',async()=>{
+        const m=mockModal();try{
+            t.kinoPairModal();const first=calls[0];Lampa.Modal.closeAll();assert(first.options.signal.aborted);
+            await answer(201,asked);assert.equal(calls.length,0);
+            t.kinoPairModal();await answer(201,asked);tick(2000);const claim=calls[0];
+            assert.equal(m.active().buttons.length,1);m.active().buttons[0].onSelect();assert(claim.options.signal.aborted);
+            await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+            assert.equal(saved.kinopult_control_token,'OLD-TEST-TOKEN');assert.equal(m.handlers.close.length,0);
+        }finally{m.restore()}
     });
     t.kinoPairCancel();
     console.log('PASS',passed,'tests; no real network or player actions');

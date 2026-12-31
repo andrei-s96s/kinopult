@@ -4,7 +4,7 @@ Current beta 0.1.0-beta.5. **A successful unit test is not a certification of a 
 
 | Check | Result |
 | --- | --- |
-| Node syntax and simulated Lampa/API behavior | 56 automated tests passed for beta 5, including explicit pairing/validation/cancellation, timed 400 fallback, separate viewers and offline watch/reset reconciliation |
+| Node syntax and simulated Lampa/API behavior | 59 automated tests passed for beta 5, including explicit pairing/validation/cancellation, timed 400 fallback, separate viewers and offline watch/reset reconciliation |
 | Explicit server origin and credential isolation | Synthetic tests passed |
 | Read-only connection to Seedpipe 1.10.1 on macOS | Authenticated library, resume and per-file API checked after an actual server upgrade; previous resume marks preserved. No physical beta 4 playback performed. |
 | Seedpipe 1.4.0 baseline | Previous Mac/TV integration and read-only API verified; beta 4's old API fallback tested synthetically. Other intermediate versions not exhaustively tested. |

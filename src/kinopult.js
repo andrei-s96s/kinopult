@@ -189,13 +189,14 @@
         clearTimeout(ctx.timer);
         clearTimeout(ctx.expiryTimer);
         if (ctx.abort) ctx.abort.abort();
+        if (ctx.cleanup) ctx.cleanup();
         ctx.secret = '';
         ctx.auth = '';
     }
 
     function kinoPairCurrent(ctx) {
         return !!ctx && kinoPairing === ctx && !ctx.cancelled &&
-            kinoShelfAllowed() && server() === ctx.base && token() === ctx.auth;
+            kinoShelfAllowed() && server() === ctx.base && token() === ctx.auth && (!ctx.owns || ctx.owns());
     }
 
     function kinoPairActive(ctx) {
@@ -281,7 +282,7 @@
         }, KINO_PAIR_EVERY_MS);
     }
 
-    function kinoPairStart(report) {
+    function kinoPairStart(report, owns, cleanup) {
         kinoPairCancel();
         var base = server();
         if (!kinoShelfAllowed() || !base) return report('invalid');
@@ -292,7 +293,7 @@
             /^http:/i.test(base) && !loopback.test(base)) return report('mixed');
         if (typeof window.fetch !== 'function') return report('unsupported');
         var ctx = { base: base, auth: token(), secret: '', report: report, cancelled: false,
-            deadline: Date.now() + KINO_PAIR_LIMIT_MS, abort: typeof window.AbortController === 'function' ? new window.AbortController() : null };
+            owns: owns, cleanup: cleanup, deadline: Date.now() + KINO_PAIR_LIMIT_MS, abort: typeof window.AbortController === 'function' ? new window.AbortController() : null };
         kinoPairing = ctx;
         ctx.expiryTimer = setTimeout(function () { kinoPairEnd(ctx, 'expired'); }, KINO_PAIR_LIMIT_MS);
         report('asking');
@@ -331,22 +332,68 @@
             verify: 'Полученный токен не прошёл проверку на этом сервере. Прежний токен сохранён.',
             failed: 'Запрос не выполнен. Проверьте адрес, CORS, доступ к локальной сети и Seedpipe; используйте ручной токен при необходимости.'
         };
-        function close() { kinoPairCancel(); }
-        Lampa.Modal.open({
-            title: 'Подключение по коду', size: 'large', mask: true,
-            html: $('<div class="broadcast__text"></div>').text(messages.asking),
-            onBack: function () {
-                close();
-                Lampa.Modal.close();
-                Lampa.Controller.toggle(previous && previous.name || 'settings');
-            },
-            onClose: close
-        });
+        // Lampa stacks dialogs, and programmatic close()/closeAll() do not
+        // invoke onBack. Subscribe to the actual instance and update only its
+        // own body node, never Modal.update() (which targets the top dialog).
+        var modal = Lampa.Modal;
+        var listener = modal.listener;
+        var html = $('<div class="broadcast__text"></div>').text(messages.asking);
+        var frame = null;
+        var watching = false;
+        function owns() {
+            return frame !== null && modal.opened() && modal.render() === frame;
+        }
+        function detach() {
+            if (!watching) return;
+            watching = false;
+            listener.remove('close', closed);
+            listener.remove('preshow', replaced);
+        }
+        function cancel() {
+            kinoPairCancel();
+            detach();
+        }
+        function closed(event) {
+            if (event.active === params) cancel();
+        }
+        function replaced(event) {
+            if (event.active !== params) {
+                cancel();
+                html.text('Подключение отменено. Для повторного запроса закройте это окно.');
+            }
+        }
+        function back() {
+            if (!owns()) return;
+            cancel();
+            modal.close();
+            Lampa.Controller.toggle(previous && previous.name || 'settings');
+        }
+        var params = {
+            title: 'Подключение по коду', size: 'large', mask: true, html: html,
+            buttons: [{ name: 'Закрыть / отменить', onSelect: back }],
+            buttons_position: 'outside',
+            onBack: back
+        };
+        // Older clients without these lifecycle APIs cannot guarantee the
+        // scope of an access attempt. Leave their existing manual token path.
+        if (!listener || typeof listener.follow !== 'function' || typeof listener.remove !== 'function' ||
+            typeof modal.render !== 'function' || typeof modal.opened !== 'function') {
+            Lampa.Noty.show(messages.unsupported);
+            return;
+        }
+        kinoPairCancel();
+        modal.open(params);
+        frame = modal.render();
+        if (!owns()) return;
+        watching = true;
+        listener.follow('close', closed);
+        listener.follow('preshow', replaced);
         kinoPairStart(function (state, code) {
-            var html = $('<div class="broadcast__text"></div>').text(messages[state]);
+            if (!owns()) { detach(); return; }
+            html.text(messages[state]);
             if (state === 'code') html.append($('<div style="font-size:3em;font-weight:bold;margin-top:.5em"></div>').text(code));
-            Lampa.Modal.update(html);
-        });
+            if (state !== 'asking' && state !== 'code') detach();
+        }, owns, detach);
     }
 
     function intercepting() {
