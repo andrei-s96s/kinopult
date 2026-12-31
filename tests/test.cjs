@@ -3,7 +3,7 @@ const memory=new Map(), requests=[], callbacks={}, noty=[], ajax=[];
 const window={appready:false,location:{protocol:'https:',host:'lampa.example',pathname:'/',href:'https://lampa.example/'},localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)}};
 const Lampa={Storage:{get:(k,d)=>d,field:()=> 'tmdb',set:()=>{}},Listener:{follow(){}},Maker:{module(){return{only(){return {}}}}},Account:{Permit:{child:false}},Activity:{active:()=>({component:'main'})},Controller:{enabled:()=>({name:'content'}),toggle(){}},Select:{show:o=>{callbacks.menu=o}},Noty:{show:t=>noty.push(t)}};
 let s=fs.readFileSync(require('path').join(__dirname,'../src/kinopult.js'),'utf8');
-s=s.replace(/\}\)\(\);\s*$/, 'window.test={addKinoStyle,addKinoCard,kinoCompletionId,kinoCompletionMarks,kinoSaveComplete,kinoResumeStamp,kinoIsComplete,kinoShelfCards,kinoBufferCard,kinoFinishPlayback,sendResume,kinoShelfMark,tracked,pending,resumeBusy,sealedPlayback,quickChoice,cardLink,kinoBufferPosterSources,nameSelf,kinoCinemaRows,kinoPauseEligible,kinoPauseInit,kinoDecorateExtensions,kinoLocalExtensionUrl,kinoNormalizeServer,server,token,kinoTokenChanged,kinoServerChanged,rawApi:api,init,kinoCleanEpisodeTitle,kinoPauseTimerInit,kinoCurrentPause,kinoBaseSnapshot,kinoCinemaQueue,kinoCinemaLoad,kinoInvalidateLibrary,setBinding:function(v,d){kinoPauseMediaBinding={video:v,hash:d.torrent_hash,file:Number(d.seedpipe_file_index)}},addKinoCinemaRows,KinoHistoryPage,addKinoHistoryMenu,setShelf:function(){kinoShelfAdded=true}};api=function(method,path,body,ok,fail){requests.push({method,path,body,ok,fail})};})();');
+s=s.replace(/\}\)\(\);\s*$/, 'window.test={kinoLocalRead,kinoLocalMerge,kinoLocalSnapshot,kinoLocalHistory,kinoLocalOverlay,kinoRecordPosition,kinoImportResume,kinoImportFiles,kinoLocalFileFor,addKinoStyle,addKinoCard,kinoCompletionId,kinoCompletionMarks,kinoSaveComplete,kinoResumeStamp,kinoIsComplete,kinoShelfCards,kinoBufferCard,kinoFinishPlayback,sendResume,kinoShelfMark,tracked,pending,resumeBusy,sealedPlayback,quickChoice,cardLink,kinoBufferPosterSources,nameSelf,kinoCinemaRows,kinoPauseEligible,kinoPauseInit,kinoDecorateExtensions,kinoLocalExtensionUrl,kinoNormalizeServer,server,token,kinoTokenChanged,kinoServerChanged,rawApi:api,init,kinoCleanEpisodeTitle,kinoPauseTimerInit,kinoCurrentPause,kinoBaseSnapshot,kinoCinemaQueue,kinoCinemaLoad,kinoInvalidateLibrary,setBinding:function(v,d){kinoPauseMediaBinding={video:v,hash:d.torrent_hash,file:Number(d.seedpipe_file_index)}},addKinoCinemaRows,KinoHistoryPage,addKinoHistoryMenu,setShelf:function(){kinoShelfAdded=true}};api=function(method,path,body,ok,fail){requests.push({method,path,body,ok,fail})};})();');
 const context={window,document:{currentScript:null},Lampa,requests,console,Date,URL,$:{ajax:o=>{ajax.push(o);return{}}},setTimeout,clearTimeout,setInterval,clearInterval};vm.runInNewContext(s,context);
 const t=window.test, h='a'.repeat(40), h2='b'.repeat(40), h3='c'.repeat(40), now=Date.now(), time=Math.floor(now/1000)-20;
 const link={source:'tmdb',media:'movie',id:'123'};
@@ -60,4 +60,82 @@ test('existing native rating remains in place',()=>{
     assert.deepStrictEqual(touched,['kinopult-card','kinopult-card']);
 });
 
+
+// Local state is device-local, bounded, origin-scoped and independent of the API.
+const localSettings={kinopult_server:'http://seed.example:7373',kinopult_control_token:'LOCAL-TEST-TOKEN',kinopult_token_origin:'http://seed.example:7373'};
+function configureLocal(){Lampa.Storage.get=(k,d)=>Object.hasOwn(localSettings,k)?localSettings[k]:d;Lampa.Account.Permit.child=false;t.kinoInvalidateLibrary();requests.length=0}
+const localHash='b'.repeat(40), localHash2='c'.repeat(40);
+const localTorrent={...torrent(localHash,'891'),poster_url:'https://image.tmdb.org/t/p/w500/example.jpg?email=private',magnet:'magnet:?xt=secret',token:'PRIVATE-TOKEN',description_url:'https://catalog.example/?card=891&media=movie&source=tmdb&token=secret'};
+const localTarget={hash:localHash,file:0,base:'http://seed.example:7373',torrent:localTorrent,path:['private','movie.mkv'],completionKey:null};
+test('position persists before a failed Seedpipe write, no secrets or full paths',()=>{
+    memory.clear();configureLocal();
+    t.pending.offline={target:localTarget,localConfirmed:true,time:40,duration:100,stamp:now};
+    t.sendResume('offline');
+    assert.equal(requests.length,1);
+    assert.equal(t.kinoLocalRead()[0].file.resume_position_ms,40000);
+    requests.shift().fail({status:0});
+    let raw=memory.get('kinopult_local_library_v1');
+    assert(raw && !/LOCAL-TEST-TOKEN|PRIVATE-TOKEN|magnet:|email=|token=|catalog.example/.test(raw));
+    assert(!raw.includes('"private"'));
+    assert.equal(t.kinoLocalSnapshot(null).resume[0].resume_position_ms,40000);
+});
+test('restart with Seedpipe unavailable restores the saved Continue shelf',()=>{
+    const win={...window,seedpipe_plugin_ready:false,localStorage:window.localStorage};
+    const fresh={...context,window:win,requests:[],document:{currentScript:null}};
+    vm.runInNewContext(s,fresh);
+    let result=null;win.test.kinoBaseSnapshot(x=>result=x);
+    assert.equal(fresh.requests.length,2);
+    fresh.requests[0].fail({status:0});
+    assert(result.offline && result.resume.length===1);
+    assert.equal(result.resume[0].resume_position_ms,40000);
+    assert.equal(win.test.kinoShelfCards(result.resume,result.torrents,true).length,1);
+});
+test('older server progress cannot overwrite a newer local rewind; newer server data can',()=>{
+    let older={...entry(localHash,now-10000,70000),path:['movie.mkv']};
+    t.kinoImportResume([localTorrent],[older]);
+    assert.equal(t.kinoLocalSnapshot({torrents:[localTorrent],resume:[older]}).resume[0].resume_position_ms,40000);
+    let f={index:0,path:['movie.mkv'],resume_at:now-10000,resume_position_ms:70000,duration_ms:100000,resume_in_progress:true};
+    assert.equal(t.kinoLocalOverlay(localHash,[f])[0].resume_position_ms,40000);
+    let newer={...older,resume_at:now+10000,resume_position_ms:20000};
+    t.kinoImportResume([localTorrent],[newer]);
+    assert.equal(t.kinoLocalRead()[0].file.resume_position_ms,20000);
+});
+test('a real locally completed file stays in offline history, not Continue',()=>{
+    t.kinoRecordPosition({target:localTarget,localConfirmed:true,time:100,duration:100,stamp:now+20000},true);
+    assert.equal(t.kinoLocalSnapshot(null).resume.length,0);
+    assert.equal(t.kinoLocalHistory()[0].movie.title,localTorrent.title);
+    t.kinoInvalidateLibrary();
+    let rows=null;t.kinoCinemaLoad('history',x=>rows=x);
+    assert.equal(requests.length,2);
+    requests.shift().fail({status:0});requests.shift().fail({status:0});
+    assert(rows && rows.history.length===1 && rows.next.length===0);
+});
+test('a subsequent actual local rewatch is retained, not hidden by old history',()=>{
+    t.kinoRecordPosition({target:localTarget,localConfirmed:true,time:12,duration:100,stamp:now+30000},true);
+    assert.equal(t.kinoLocalSnapshot(null).resume[0].resume_position_ms,12000);
+    assert.equal(t.kinoLocalHistory().length,0);
+});
+test('existing server watched history can be imported and read after shutdown',()=>{
+    const watched=torrent(localHash2,'999');
+    t.kinoImportFiles(watched,[movieFile(0,true)]);
+    assert(t.kinoLocalHistory().some(x=>x.hash===localHash2));
+});
+test('child and another configured Seedpipe origin cannot read cached rows',()=>{
+    Lampa.Account.Permit.child=true;
+    assert.equal(t.kinoLocalRead().length,0);
+    Lampa.Account.Permit.child=false;
+    localSettings.kinopult_server=localSettings.kinopult_token_origin='http://other.example:7373';
+    assert.equal(t.kinoLocalRead().length,0);
+    localSettings.kinopult_server=localSettings.kinopult_token_origin='http://seed.example:7373';
+    assert(t.kinoLocalRead().length>0);
+});
+test('bounded local storage and malformed cache fail safely',()=>{
+    const base=t.kinoLocalRead();
+    const incoming=Array.from({length:350},(_,i)=>({torrent:localTorrent,file:{index:i,path:['movie.mkv'],resume_at:now+i+40000,resume_position_ms:5000,duration_ms:100000,resume_in_progress:true}}));
+    t.kinoLocalMerge(incoming);
+    assert.equal(t.kinoLocalRead().length,300);
+    assert(memory.get('kinopult_local_library_v1').length<500000);
+    memory.set('kinopult_local_library_v1','not-json');
+    assert.equal(t.kinoLocalRead().length,0);
+});
 console.log('PASS',passed,'tests; no real network or player actions');

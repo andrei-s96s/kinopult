@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-beta.3
+
+- Device-local progress and watched history, available when Seedpipe is offline.
+- Import available earlier server records; prefer newer exact file positions and retain rewatches.
+- Offline state stays scoped to the configured server, with bounded metadata and no credentials or signed stream URLs.
+- Playback and next episode discovery remain server-dependent.
+- 39 automated tests, including offline restart and state merge.
+
 ## 0.1.0-beta.2
 
 - Deeper, nearly-black forest green for KinoPult's own progress, preloader and pause screens.

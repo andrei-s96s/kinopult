@@ -16,7 +16,7 @@
 
     /** seedpipe's version: its build writes it here when it embeds this file
      *  (crates/httpd/build.rs); a copy taken from the source says "dev". */
-    var VERSION = '0.1.0-beta.2';
+    var VERSION = '0.1.0-beta.3';
     if (VERSION.charAt(0) === '@') VERSION = 'dev';
     /** Containers Lampa's players are asked to open. */
     var VIDEO = ['mkv', 'mp4', 'm4v', 'avi', 'mov', 'webm', 'ts', 'm2ts', 'mts', 'trp', 'tp', 'wmv', 'asf',
@@ -406,7 +406,8 @@
             : null;
         var view = Lampa.Timeline.view(hash, link);
         tracked[view.hash] = { hash: ctx.hash, file: file.index, movieKey: movieResumeKey(ctx, ep),
-            completionKey: kinoCompletionId((movie && ctx.single && !ep && !isTv(movie)) ? cardLink(cardPage(movie)) : null, ctx.hash, file.index) };
+            completionKey: kinoCompletionId((movie && ctx.single && !ep && !isTv(movie)) ? cardLink(cardPage(movie)) : null, ctx.hash, file.index),
+            base: server(), torrent: (ctx.single || isTv(movie)) ? kinoTrackTorrent(ctx) : null, path: file.path };
         return view;
     }
 
@@ -522,6 +523,197 @@
             (!!key && stamp > 0 && Number(marks[key]) >= stamp);
     }
 
+    // Durable, bounded, device-local state. Only the display metadata and exact
+    // file identity needed for resume/history are retained. Never store tokens,
+    // magnets, signed streams, subtitles, web query strings or full server paths.
+    var KINO_LOCAL_KEY = 'kinopult_local_library_v1';
+    var KINO_LOCAL_LIMIT = 300;
+    var kinoLocalWriteAt = Object.create(null);
+
+    function kinoLocalTorrent(torrent) {
+        if (!torrent || torrent.adult || torrent.persisted === false || torrent.temporary ||
+            !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(String(torrent.info_hash || ''))) return null;
+        var title = plainText(torrent.title || torrent.display_title || torrent.name).slice(0, 300);
+        if (!title) return null;
+        var result = {info_hash: String(torrent.info_hash).toLowerCase(), title: title, persisted: true};
+        var link = cardLink(torrent.description_url);
+        if (link && /^[\w-]{1,120}$/.test(String(link.id)) && /^[\w-]{1,40}$/.test(String(link.source))) {
+            // Synthetic catalog reference; cardLink parses it locally, never fetches it.
+            result.description_url = 'https://catalog.invalid/?card=' + encodeURIComponent(link.id) +
+                '&media=' + link.media + '&source=' + encodeURIComponent(link.source);
+            result.category = link.media === 'tv' ? 'series' : 'movie';
+        } else if (torrent.category === 'series') result.category = 'series';
+        var poster = tmdbPoster(torrent.poster_url);
+        if (poster && poster.length <= 160) result.poster_url = 'https://image.tmdb.org/t/p/w500' + poster;
+        return result;
+    }
+
+    function kinoLocalFile(file) {
+        if (!file || !/^\d{1,8}$/.test(String(file.index)) || !Array.isArray(file.path) ||
+            !file.path.length || typeof baseName(file) !== 'string' ||
+            VIDEO.indexOf(extension(baseName(file))) < 0) return null;
+        // Only the final season-folder name and filename are needed for episode parsing.
+        var path = file.path.slice(-2).map(function (part) {
+            return plainText(String(part).split(/[\\/]/).pop()).slice(0, 250);
+        });
+        if (path.length > 1 && !/(?:[Ss]eason|[Сс]езон|[Ss])[ ._-]*\d{1,2}/.test(path[0])) path = path.slice(-1);
+        var stamp = kinoResumeStamp(file), ms = Number(file.resume_position_ms), duration = Number(file.duration_ms || file.resume_duration_ms);
+        if (!isFinite(ms) || ms < 0 || ms > 864000000) ms = 0;
+        if (!isFinite(duration) || duration < 0 || duration > 864000000) duration = 0;
+        var active = !!file.resume_in_progress && ms > 0 && (!duration || ms / duration < .95);
+        var complete = !active && (file.watched === true || file.resume_finished === true || duration > 0 && ms / duration >= .95);
+        if (!active && !complete) return null;
+        return {index: +file.index, path: path, resume_at: stamp, resume_position_ms: ms,
+            duration_ms: duration, resume_in_progress: active, watched: complete, resume_finished: complete};
+    }
+
+    function kinoLocalRead() {
+        if (!kinoShelfAllowed() || !server() || !token()) return [];
+        try {
+            var saved = JSON.parse(window.localStorage.getItem(KINO_LOCAL_KEY) || 'null');
+            if (!saved || saved.base !== server() || !Array.isArray(saved.rows)) return [];
+            return saved.rows.slice(0, KINO_LOCAL_LIMIT).map(function (row) {
+                if (!row) return null;
+                var torrent = kinoLocalTorrent(row.torrent), file = kinoLocalFile(row.file);
+                return torrent && file ? {torrent: torrent, file: file, local: row.local === true} : null;
+            }).filter(Boolean);
+        } catch (_) { return []; }
+    }
+
+    function kinoLocalMerge(incoming) {
+        if (!incoming.length || !kinoShelfAllowed() || !server() || !token()) return;
+        var rows = Object.create(null);
+        kinoLocalRead().forEach(function (row) { rows[row.torrent.info_hash + ':' + row.file.index] = row; });
+        incoming.forEach(function (row) {
+            var torrent = kinoLocalTorrent(row.torrent), file = kinoLocalFile(row.file);
+            if (!torrent || !file) return;
+            var key = torrent.info_hash + ':' + file.index, old = rows[key], local = row.local === true;
+            // Remote timestamps are authoritative only when newer. A tie must
+            // not erase an exact local rewind or completion.
+            if (!old || file.resume_at > old.file.resume_at ||
+                file.resume_at === old.file.resume_at && (local || !old.local)) {
+                rows[key] = {torrent: torrent, file: file, local: local};
+            }
+        });
+        try {
+            var limited = Object.keys(rows).map(function (key) { return rows[key]; }).sort(function (a,b) {
+                return b.file.resume_at - a.file.resume_at;
+            }).slice(0, KINO_LOCAL_LIMIT);
+            window.localStorage.setItem(KINO_LOCAL_KEY, JSON.stringify({base: server(), rows: limited}));
+        } catch (_) { /* quota/blocked storage: online playback still works */ }
+    }
+
+    function kinoTrackTorrent(ctx) {
+        var movie = ctx.movie || {};
+        var poster = /^\/[\w-]+\.\w+$/.test(movie.poster_path || '') ?
+            'https://image.tmdb.org/t/p/w500' + movie.poster_path : movie.img;
+        return kinoLocalTorrent({info_hash: ctx.hash, title: movie.title || movie.name,
+            description_url: cardPage(movie), poster_url: poster, adult: movie.adult, temporary: ctx.temporary,
+            category: isTv(movie) ? 'series' : 'movie'});
+    }
+
+    function kinoRecordPosition(entry, force) {
+        var target = entry && entry.target;
+        if (!entry.localConfirmed || !target || !target.torrent || !target.path || target.base !== server() || !kinoShelfAllowed()) return;
+        var key = target.hash + ':' + target.file, stamp = entry.stamp || Date.now();
+        if (!force && stamp - (kinoLocalWriteAt[key] || 0) < 5000) return;
+        var time = Number(entry.time), duration = Number(entry.duration);
+        if (!isFinite(time) || time <= 0) return;
+        var complete = isFinite(duration) && duration > 0 && time / duration >= .95;
+        kinoLocalMerge([{torrent: target.torrent, local: true, file: {
+            index: target.file, path: target.path, resume_at: stamp, resume_position_ms: Math.round(time * 1000),
+            duration_ms: Math.round((duration || 0) * 1000), resume_in_progress: !complete,
+            watched: complete, resume_finished: complete
+        }}]);
+        kinoLocalWriteAt[key] = stamp;
+        kinoInvalidateLibrary();
+        if (complete) kinoSaveComplete(target.completionKey, stamp);
+    }
+
+    function kinoImportResume(torrents, resume) {
+        var byHash = Object.create(null);
+        torrents.forEach(function (t) { if (t) byHash[t.info_hash] = t; });
+        var incoming = [];
+        resume.forEach(function (r) {
+            if (!r || !byHash[r.info_hash]) return;
+            incoming.push({torrent: byHash[r.info_hash], file: {index: r.file_index, path: r.path,
+                resume_at: r.resume_at, resume_position_ms: r.resume_position_ms, duration_ms: r.duration_ms,
+                resume_in_progress: !r.resume_finished && !r.watched && !(Number(r.percent) >= 100),
+                watched: r.watched || Number(r.percent) >= 100, resume_finished: r.resume_finished}});
+        });
+        kinoLocalMerge(incoming);
+    }
+
+    function kinoImportFiles(torrent, files) {
+        // Only watched/progress entries survive validation; never cache an untouched episode list.
+        if (!Array.isArray(files)) return;
+        kinoLocalMerge(files.map(function (f) { return {torrent: torrent, file: f}; }));
+    }
+
+    function kinoLocalSnapshot(remote) {
+        var torrents = Object.create(null), resume = Object.create(null), known = Object.create(null);
+        if (remote) {
+            remote.torrents.forEach(function (t) { if (t) {torrents[t.info_hash] = t; known[t.info_hash] = true;} });
+            remote.resume.forEach(function (e) { if (e) resume[e.info_hash + ':' + e.file_index] = e; });
+        }
+        kinoLocalRead().forEach(function (row) {
+            var f = row.file, h = row.torrent.info_hash, key = h + ':' + f.index, online = resume[key];
+            if (!torrents[h]) torrents[h] = row.torrent;
+            if (online && kinoResumeStamp(online) > f.resume_at) return;
+            if (!f.resume_in_progress) { delete resume[key]; return; }
+            // A successful live list supersedes imported active rows no longer
+            // present on a still-registered torrent. Actual local positions and
+            // records for removed releases are retained.
+            if (remote && known[h] && !online && !row.local) return;
+            resume[key] = {info_hash: h, file_index: f.index, path: f.path, resume_at: f.resume_at,
+                resume_position_ms: f.resume_position_ms, duration_ms: f.duration_ms,
+                kinoLocal: true, kinoUnavailable: !!remote && !known[h]};
+        });
+        return {torrents: Object.keys(torrents).map(function(h){return torrents[h];}),
+            resume: Object.keys(resume).map(function(k){return resume[k];}),
+            remoteTorrents: remote ? remote.torrents : [], offline: !remote};
+    }
+
+    function kinoLocalHistory() {
+        var groups = Object.create(null), active = Object.create(null);
+        kinoLocalRead().forEach(function (row) {
+            var torrent = row.torrent, f = row.file, hash = torrent.info_hash, link = cardLink(torrent.description_url);
+            var movie = cardOf(torrent), series = isTv(movie) || torrent.category === 'series';
+            var ep = series ? frameEpisode({movie: movie}, {file: f, ep: episodeOf(f, true)}) : null;
+            if (series && !ep) return;
+            var key = kinoCinemaGroup(link, hash), rank = kinoCinemaEpisodeRank(ep);
+            if (f.resume_in_progress) { active[key] = Math.max(active[key] || 0, f.resume_at); return; }
+            var old = groups[key];
+            if (!old || (series ? rank > old.rank || rank === old.rank && f.resume_at > old.stamp : f.resume_at > old.stamp))
+                groups[key] = {torrent: torrent, hash: hash, movie: movie, link: link, file: f, ep: ep, rank: rank,
+                    watched: true, stamp: f.resume_at, localOnly: true};
+        });
+        return Object.keys(groups).filter(function(k) {
+            return groups[k].ep || !(active[k] > groups[k].stamp);
+        }).map(function(k){return groups[k];}).sort(function(a,b){return b.stamp-a.stamp;}).slice(0, 50);
+    }
+
+    function kinoLocalOverlay(hash, files) {
+        return (files || []).map(function (file) {
+            var f = kinoLocalFileFor(hash, file);
+            if (!f) return file;
+            var copy = {};
+            Object.keys(file).forEach(function(k){copy[k] = file[k];});
+            ['resume_at','resume_position_ms','duration_ms','resume_in_progress','watched','resume_finished'].forEach(function(k){copy[k] = f[k];});
+            return copy;
+        });
+    }
+
+    function kinoLocalFileFor(hash, file) {
+        var rows = kinoLocalRead();
+        for (var i=0; i<rows.length; i++) {
+            var row = rows[i], f = row.file;
+            if (row.torrent.info_hash === String(hash).toLowerCase() && f.index === Number(file.index) &&
+                row.local && f.resume_at > kinoResumeStamp(file)) return f;
+        }
+        return null;
+    }
+
     var pending = {};
     var lastSent = {};
     var resumeBusy = {};
@@ -529,10 +721,12 @@
     var sealedPlayback = {};
 
     function sendResume(timelineHash) {
-        if (resumeBusy[timelineHash]) { flushNeeded[timelineHash] = true; return; }
         var entry = pending[timelineHash];
+        if (entry) kinoRecordPosition(entry, true);
+        if (resumeBusy[timelineHash]) { flushNeeded[timelineHash] = true; return; }
         if (!entry) return;
         var target = entry.target;
+        if (target.base && target.base !== server()) { delete pending[timelineHash]; return; }
         delete pending[timelineHash];
         delete flushNeeded[timelineHash];
         resumeBusy[timelineHash] = true;
@@ -541,6 +735,7 @@
         if (entry.duration > 0) body.duration_ms = Math.round(entry.duration * 1000);
         var done = function (ok) {
             delete resumeBusy[timelineHash];
+            if (target.base && target.base !== server()) return;
             if (ok) {
                 kinoInvalidateLibrary();
                 rememberMoviePosition(target, entry);
@@ -576,7 +771,7 @@
             video.currentTime < video.duration - 2 || !video.ended) return false;
         if (sealedPlayback[hash]) return false;
         sealedPlayback[hash] = true;
-        pending[hash] = {time: video.duration, duration: video.duration, target: target, final: true, stamp: Date.now()};
+        pending[hash] = {time: video.duration, duration: video.duration, target: target, final: true, localConfirmed: true, stamp: Date.now()};
         sendResume(hash);
         return true;
     }
@@ -585,12 +780,17 @@
         Lampa.Timeline.listener.follow('update', function (e) {
             var hash = e.data && e.data.hash;
             if (echoing || !tracked[hash] || !e.data.road || sealedPlayback[hash]) return;
+            var current = Lampa.Player && Lampa.Player.playdata && Lampa.Player.playdata();
+            var target = tracked[hash];
+            var exact = current && current.torrent_hash === target.hash && Number(current.seedpipe_file_index) === Number(target.file);
             pending[hash] = {
+                localConfirmed: !!exact,
                 time: e.data.road.time || 0,
                 duration: e.data.road.duration || 0,
                 target: tracked[hash],
                 stamp: Date.now()
             };
+            kinoRecordPosition(pending[hash], false);
             if (Date.now() - (lastSent[hash] || 0) >= RESUME_EVERY_MS) sendResume(hash);
         });
         var flush = function () {
@@ -776,7 +976,20 @@
             var items = videos.map(function (file) {
                 var ep = episodeOf(file, serial || videos.length > 1);
                 var view = viewFor(ctx, file, ep);
-                seedTimeline(view, file);
+                var local = kinoLocalFileFor(ctx.hash, file);
+                if (local) {
+                    file.resume_position_ms = local.resume_position_ms;
+                    file.resume_in_progress = local.resume_in_progress;
+                    file.resume_finished = local.resume_finished;
+                    file.watched = local.watched;
+                    file.resume_at = local.resume_at;
+                    file.duration_ms = local.duration_ms || file.duration_ms;
+                    view.time = local.resume_position_ms / 1000;
+                    view.duration = (file.duration_ms || 0) / 1000;
+                    view.percent = local.watched ? 100 : view.duration ? Math.min(100, Math.round(100 * view.time / view.duration)) : 0;
+                    localUpdate(view);
+                    file.kinoLocalPosition = true;
+                } else seedTimeline(view, file);
                 return { file: file, ep: ep, view: view, title: ep ? ep.episode + ' / ' + prettyName(file) : prettyName(file) };
             });
             ctx.items = items;
@@ -1272,6 +1485,9 @@
             body.temporary = true;
             if (/^magnet:/i.test(source)) body.link = source;
         }
+        if (!resume && item.file.kinoLocalPosition && item.file.resume_in_progress && item.file.duration_ms > 0) {
+            resume = {time: item.file.resume_position_ms / 1000, duration: item.file.duration_ms / 1000};
+        }
         if (resume && item.file.bytes > 0) {
             body.start_bytes = Math.min(item.file.bytes - 1, Math.floor(item.file.bytes * resume.time / resume.duration));
         }
@@ -1456,7 +1672,7 @@
         if (direct || resume || releaseResume(ctx, item)) {
             // Lampa shares the movie timeline across releases. Use this file's
             // position unless the user confirmed carrying over the other one.
-            var time = direct ? (direct.next ? 0 : Number(play.resume_position_ms || item.file.resume_position_ms || 0) / 1000) :
+            var time = direct ? (direct.next ? 0 : Number(item.file.kinoLocalPosition ? item.file.resume_position_ms : play.resume_position_ms || item.file.resume_position_ms || 0) / 1000) :
                 resume ? resume.time : play.resume_position_ms / 1000 || 0;
             var duration = resume ? resume.duration : (item.file.duration_ms || item.file.resume_duration_ms || 0) / 1000;
             selectedTimeline = {};
@@ -1797,6 +2013,7 @@
             api('GET', '/api/v1/resume', undefined, function (resume) {
                 if (Lampa.Activity.active() !== object) return;
                 var marks = kinoCompletionMarks();
+                resume = kinoLocalSnapshot({torrents: all, resume: resume || []}).resume;
                 var match = (resume || []).filter(function (entry) {
                     return releases.some(function (torrent) {
                         return torrent.info_hash === entry.info_hash &&
@@ -1808,7 +2025,7 @@
                 var hash = match ? match.info_hash : releases[0].info_hash;
                 api('GET', '/api/v1/torrents/' + hash + '/files', undefined, function (files) {
                     if (Lampa.Activity.active() !== object || root.find('.kinopult-quick-resume').length) return;
-                    var choice = quickChoice(movie, files, hash);
+                    var choice = quickChoice(movie, kinoLocalOverlay(hash, files), hash);
                     var seed = root.find('.view--seedpipe-card').first();
                     if (!choice || !seed.length) return;
                     var episode = choice.ep ? ' · С' + choice.ep.season + ' Е' + choice.ep.episode : '';
@@ -2481,19 +2698,34 @@
             onSelect: function (choice) {
                 back();
                 if (choice.action !== 'finish') return;
+                var cached = kinoLocalRead().filter(function(r){return r.torrent.info_hash === entry.info_hash && r.file.index === Number(entry.file_index);})[0];
+                var scope = kinoLibraryScope();
+                function mark() {
+                    entry.kinopult_finished = true;
+                    kinoSaveComplete(kinoCompletionId(link, entry.info_hash, entry.file_index), Date.now());
+                    if (root && root.find) root.find('.kinopult-shelf-progress').text('✓ Просмотрено');
+                }
+                if (cached) {
+                    cached.file.watched = cached.file.resume_finished = true;
+                    cached.file.resume_in_progress = false;
+                    cached.file.resume_at = Date.now();
+                    cached.local = true;
+                    kinoLocalMerge([cached]);
+                    mark();
+                }
                 api('PUT', '/api/v1/torrents/' + entry.info_hash + '/files/' + entry.file_index + '/watched', undefined,
                     function () {
-                        entry.kinopult_finished = true;
-                        kinoSaveComplete(kinoCompletionId(link, entry.info_hash, entry.file_index), Date.now());
-                        // Leave the live controller's card in place, but show its state.
-                        if (root && root.find) root.find('.kinopult-shelf-progress').text('✓ Просмотрено');
+                        if (!cached && (!scope || kinoSameScope(scope, kinoLibraryScope(), false))) mark();
                         Lampa.Noty.show('Отмечено просмотренным. Карточка исчезнет после обновления подборки.');
-                    }, notify);
+                    }, function(problem) {
+                        if (cached) Lampa.Noty.show('Отмечено в Lampa. Seedpipe пока недоступен.');
+                        else notify(problem);
+                    }, 2000);
             }
         });
     }
 
-    function kinoShelfCards(resume, torrents) {
+    function kinoShelfCards(resume, torrents, offline) {
         var byHash = Object.create(null), seen = Object.create(null), marks = kinoCompletionMarks();
         if (!Array.isArray(resume) || !Array.isArray(torrents)) return [];
         torrents.forEach(function (torrent) {
@@ -2521,6 +2753,8 @@
             var duration = Number(entry.duration_ms), ms = Number(entry.resume_position_ms);
             var badge = ep ? 'С' + ep.season + ' Е' + ep.episode + ' · ' : '';
             badge += isFinite(duration) && duration > ms ? 'Осталось ' + timeLabel(duration - ms) : 'С ' + timeLabel(ms);
+            if (offline) badge += ' · Локально';
+            else if (entry.kinoUnavailable) badge += ' · Нет раздачи';
             var image = movie.poster_path;
             rows.push({
                 title: String(movie.title),
@@ -2537,6 +2771,7 @@
                             var active = Lampa.Activity.active();
                             if (!kinoShelfAllowed() || !active || active.component !== 'main' ||
                                 this.disabled || entry.kinopult_finished || session && !session.cancelled) return;
+                            if (entry.kinoUnavailable && movie.id && Lampa.Router && Lampa.Router.call) return Lampa.Router.call('full', movie);
                             openRegistered(entry.info_hash, movie, entry.file_index, 'content', {index: entry.file_index, ms: ms});
                         },
                         onlyLong: function () {
@@ -2567,7 +2802,7 @@
                     kinoBaseSnapshot(function (snapshot) {
                         if (!snapshot || !kinoShelfAllowed()) { done(null); return; }
                         try {
-                            var cards = kinoShelfCards(snapshot.resume, snapshot.torrents);
+                            var cards = kinoShelfCards(snapshot.resume, snapshot.torrents, snapshot.offline);
                             done(cards.length ? {
                                 title: 'Продолжить с дивана',
                                 results: cards,
@@ -2675,7 +2910,7 @@
     function kinoBaseSnapshot(done) {
         var scope = kinoLibraryScope();
         if (!scope) { done(null); return; }
-        if (kinoBaseCache && kinoSameScope(scope, kinoBaseCache.scope, true) && Date.now() - kinoBaseCache.at < 8000) {
+        if (kinoBaseCache && kinoSameScope(scope, kinoBaseCache.scope, true) && Date.now() - kinoBaseCache.at < (kinoBaseCache.data.offline ? 2000 : 8000)) {
             done(kinoBaseCache.data); return;
         }
         if (kinoBaseWaiters && kinoSameScope(scope, kinoBaseWaiters.scope, true)) {
@@ -2691,6 +2926,10 @@
             if (kinoBaseWaiters === work) kinoBaseWaiters = null;
             var current = kinoLibraryScope();
             if (!kinoSameScope(scope, current, false)) snapshot = null;
+            else {
+                if (snapshot) kinoImportResume(snapshot.torrents, snapshot.resume);
+                snapshot = kinoLocalSnapshot(snapshot);
+            }
             if (snapshot && kinoSameScope(scope, current, true)) kinoBaseCache = {scope: scope, at: Date.now(), data: snapshot};
             work.list.forEach(function (cb) { try { cb(snapshot); } catch (_) {} });
         }
@@ -2742,7 +2981,25 @@
             if (kinoCinemaWaiters[mode] === work) delete kinoCinemaWaiters[mode];
             var rows = {history: [], next: []}, current = kinoLibraryScope();
             if (snapshot && kinoSameScope(scope, current, false)) {
-                try { rows = kinoCinemaRows(snapshot.torrents, files); } catch (_) {}
+                try {
+                    rows = snapshot.offline ? {history: [], next: []} : kinoCinemaRows(snapshot.remoteTorrents, files);
+                    if (mode === 'history') {
+                        var remoteRows = rows.history, groups = Object.create(null);
+                        remoteRows.concat(kinoLocalHistory()).forEach(function (row) {
+                            var key = kinoCinemaGroup(row.link, row.hash);
+                            if (!groups[key] || row.stamp > groups[key].stamp) groups[key] = row;
+                        });
+                        var active = Object.create(null);
+                        kinoLocalRead().forEach(function(r) {
+                            if (r.file.resume_in_progress) {
+                                var key = kinoCinemaGroup(cardLink(r.torrent.description_url), r.torrent.info_hash);
+                                active[key] = Math.max(active[key] || 0, r.file.resume_at);
+                            }
+                        });
+                        rows.history = Object.keys(groups).filter(function(k){return groups[k].ep || !(active[k] > groups[k].stamp);})
+                            .map(function(k){return groups[k];}).sort(function(a,b){return b.stamp-a.stamp;}).slice(0,50);
+                    }
+                } catch (_) {}
                 if (kinoSameScope(scope, current, true)) kinoCinemaCache[mode] = {scope: scope, at: Date.now(), rows: rows};
             }
             work.list.forEach(function (cb) { try { cb(rows); } catch (_) {} });
@@ -2751,7 +3008,8 @@
             if (closed) return;
             if (!data || !kinoSameScope(scope, kinoLibraryScope(), false)) return finish();
             snapshot = data;
-            var queue = kinoCinemaQueue(data.torrents, data.resume, mode), running = 0, pos = 0;
+            if (data.offline) return finish();
+            var queue = kinoCinemaQueue(data.remoteTorrents, data.resume, mode), running = 0, pos = 0;
             function pump() {
                 if (closed) return;
                 if (!kinoSameScope(scope, kinoLibraryScope(), false)) return finish();
@@ -2763,7 +3021,10 @@
                         function settle(value) {
                             if (completed || closed) return;
                             completed = true;
-                            if (Array.isArray(value)) files[t.info_hash] = value;
+                            if (Array.isArray(value) && kinoSameScope(scope, kinoLibraryScope(), false)) {
+                                kinoImportFiles(t, value);
+                                files[t.info_hash] = kinoLocalOverlay(t.info_hash, value);
+                            }
                             running--; pump();
                         }
                         api('GET', '/api/v1/torrents/' + t.info_hash + '/files', undefined,

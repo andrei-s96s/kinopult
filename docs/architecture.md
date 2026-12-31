@@ -17,6 +17,7 @@ flowchart LR
 
 - **Setup:** users explicitly choose an HTTP(S) server origin and a management token bound to that origin. The code never infers the management endpoint from GitHub Pages.
 - **Library summaries:** one coalesced, short-lived cache of torrents and resume metadata. The Next row requests only series file lists; movie file history is loaded when a user opens it. Maximum three concurrent metadata requests, a bounded queue and deadlines. Cache invalidated after acknowledged progress/watched changes.
+- **Device-local library:** up to 300 validated progress/history records in localStorage, scoped to the configured server and hidden in child mode. Save exact local playback positions independently of Seedpipe ACK; merge newer observed positions, never replay an old durable queue to another client. Retain only catalog/display metadata and file identity, with no auth or stream URLs. Offline history and Continue work after import; next episode discovery and playback require the server.
 - **Resume:** serialize an exact final position behind any pending save, isolate file identities and suppress a stale film release only after completion. A newer resume remains eligible.
 - **Playback:** calls the configured Seedpipe API, which provides a signed stream link. No public content index or proxy is shipped.
 - **Screensaver:** scoped to the verified, paused local HTML video. Native Lampa idle behavior and keyboard dismissal remain in charge. No forced pauses or autoplay.
