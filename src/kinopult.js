@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Modified: TV UI, resume and history, pause screensaver, diagnostics,
  *   local server configuration, credential isolation and request caching.
+ * Access/claim protocol adapted from Seedpipe v1.10.1 (Apache-2.0).
  * Upstream: https://github.com/lieranderl/seedpipe/tree/v1.4.0
  * Not an official or endorsed Seedpipe or Lampa release.
  */
@@ -16,7 +17,7 @@
 
     /** seedpipe's version: its build writes it here when it embeds this file
      *  (crates/httpd/build.rs); a copy taken from the source says "dev". */
-    var VERSION = '0.1.0-beta.4';
+    var VERSION = '0.1.0-beta.5';
     if (VERSION.charAt(0) === '@') VERSION = 'dev';
     /** Containers Lampa's players are asked to open. */
     var VIDEO = ['mkv', 'mk3d', 'mp4', 'm4v', 'avi', 'mov', 'webm', 'ts', 'm2ts', 'mts', 'm2t', 'trp', 'tp', 'wmv', 'asf',
@@ -47,7 +48,7 @@
         seedpipe_url: 'Адрес сервера',
         seedpipe_url_descr: 'Например http://127.0.0.1:7373 для Seedpipe на том же устройстве или http://192.168.1.50:7373 в домашней сети. Пусто: только локальный адрес.',
         seedpipe_token: 'Токен управления',
-        seedpipe_token_descr: 'Введите именно токен управления вашего Seedpipe, не одноразовый код подключения. Он привязан к выбранному адресу.',
+        seedpipe_token_descr: 'Ручной вариант: полный токен управления, не двузначный код. Токен привязан к выбранному адресу.',
         seedpipe_intercept: 'Использовать Seedpipe в общем поиске',
         seedpipe_intercept_descr: 'Влияет на запуск из общего поиска. На карточке кнопки «Seedpipe» и «Торренты» всегда работают отдельно.',
         seedpipe_keep: 'Сохранять раздачи в Seedpipe',
@@ -150,6 +151,7 @@
     }
 
     function kinoServerChanged() {
+        kinoPairCancel();
         var base = server();
         if (Lampa.Storage.get('kinopult_token_origin', '') !== base) {
             Lampa.Storage.set('kinopult_control_token', '');
@@ -160,6 +162,7 @@
     }
 
     function kinoTokenChanged() {
+        kinoPairCancel();
         var base = server();
         if (!base) {
             Lampa.Storage.set('kinopult_control_token', '');
@@ -167,6 +170,183 @@
             Lampa.Noty.show('Сначала задайте корректный адрес Seedpipe.');
         } else Lampa.Storage.set('kinopult_token_origin', base);
         kinoInvalidateLibrary();
+    }
+
+    // ----------------------------------------------------------- access pair
+
+    // Explicit settings action only. No pairing during initialization, playback,
+    // a failed authorization, or an ordinary connection test. A pair attempt
+    // owns its origin and secret; a new attempt/address/credential cancels it.
+    var kinoPairing = null;
+    var KINO_PAIR_LIMIT_MS = 10 * 60 * 1000;
+    var KINO_PAIR_EVERY_MS = 2000;
+
+    function kinoPairCancel() {
+        var ctx = kinoPairing;
+        kinoPairing = null;
+        if (!ctx) return;
+        ctx.cancelled = true;
+        clearTimeout(ctx.timer);
+        clearTimeout(ctx.expiryTimer);
+        if (ctx.abort) ctx.abort.abort();
+        ctx.secret = '';
+        ctx.auth = '';
+    }
+
+    function kinoPairCurrent(ctx) {
+        return !!ctx && kinoPairing === ctx && !ctx.cancelled &&
+            kinoShelfAllowed() && server() === ctx.base && token() === ctx.auth;
+    }
+
+    function kinoPairActive(ctx) {
+        if (kinoPairCurrent(ctx) && Date.now() < ctx.deadline) return true;
+        if (kinoPairing === ctx) {
+            if (kinoPairCurrent(ctx)) kinoPairEnd(ctx, 'expired');
+            else kinoPairCancel();
+        }
+        return false;
+    }
+
+    function kinoPairEnd(ctx, state) {
+        if (!kinoPairCurrent(ctx)) {
+            if (kinoPairing === ctx) kinoPairCancel();
+            return;
+        }
+        var report = ctx.report;
+        kinoPairCancel();
+        report(state);
+    }
+
+    function kinoPairRequest(ctx, method, path, body, bearer, done) {
+        // Fetch refuses redirects rather than forwarding a claim secret in a
+        // 307/308 body. Neither cookie credentials nor referrer are necessary.
+        if (!kinoPairActive(ctx)) return;
+        var headers = { Accept: 'application/json' };
+        var options = { method: method, headers: headers, credentials: 'omit',
+            redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer' };
+        if (body) {
+            headers['Content-Type'] = 'application/json';
+            options.body = JSON.stringify(body);
+        }
+        if (bearer) headers.Authorization = 'Bearer ' + bearer;
+        if (ctx.abort) options.signal = ctx.abort.signal;
+        try {
+            window.fetch(ctx.base + path, options).then(function (response) {
+                if (!kinoPairActive(ctx)) return;
+                // Reject response URL mismatch as a second check. Never follow
+                // a URL supplied by an access request or claim response.
+                if (response.redirected || response.url !== new URL(ctx.base + path).href)
+                    return done(0, null);
+                return response.json().then(function (json) {
+                    if (kinoPairActive(ctx)) done(response.status, json);
+                }, function () {
+                    if (kinoPairActive(ctx)) done(response.status, null);
+                });
+            }).catch(function () {
+                if (kinoPairActive(ctx)) done(0, null);
+            });
+        } catch (_) {
+            if (kinoPairActive(ctx)) done(0, null);
+        }
+    }
+
+    function kinoPairSchedule(ctx) {
+        if (!kinoPairActive(ctx)) return;
+        ctx.timer = setTimeout(function () {
+            if (!kinoPairActive(ctx)) return;
+            kinoPairRequest(ctx, 'POST', '/api/v1/access/claim', { secret: ctx.secret }, '', function (status, answer) {
+                if (!kinoPairActive(ctx)) return;
+                if (status === 404) return kinoPairEnd(ctx, 'expired');
+                if (status !== 200 || !answer) return kinoPairEnd(ctx, status === 403 ? 'forbidden' : 'failed');
+                if (answer.status === 'pending') return kinoPairSchedule(ctx);
+                if (answer.status === 'denied') return kinoPairEnd(ctx, 'denied');
+                var granted = answer.token;
+                if (answer.status !== 'allowed' || typeof granted !== 'string' ||
+                    !granted || granted.length > 4096 || /[\s\x00-\x1f\x7f]/.test(granted))
+                    return kinoPairEnd(ctx, 'failed');
+                // An allowed token is not saved before a read-only credential
+                // check against precisely the same selected server succeeds.
+                kinoPairRequest(ctx, 'GET', '/api/v1/torrents?limit=1', null, granted, function (check, list) {
+                    if (!kinoPairActive(ctx)) return;
+                    if (check !== 200 || !Array.isArray(list)) return kinoPairEnd(ctx, 'verify');
+                    var report = ctx.report;
+                    var base = ctx.base;
+                    kinoPairCancel();
+                    Lampa.Storage.set('kinopult_control_token', granted);
+                    Lampa.Storage.set('kinopult_token_origin', base);
+                    kinoInvalidateLibrary();
+                    report('allowed');
+                });
+            });
+        }, KINO_PAIR_EVERY_MS);
+    }
+
+    function kinoPairStart(report) {
+        kinoPairCancel();
+        var base = server();
+        if (!kinoShelfAllowed() || !base) return report('invalid');
+        // Browsers may reject LAN HTTP from an HTTPS application. Never
+        // silently downgrade the page/target, bypass CORS, or guess a port.
+        var loopback = /^http:\/\/(?:127(?:\.\d{1,3}){3}|localhost|\[::1\])(?::\d+)?$/i;
+        if (window.location && window.location.protocol === 'https:' &&
+            /^http:/i.test(base) && !loopback.test(base)) return report('mixed');
+        if (typeof window.fetch !== 'function') return report('unsupported');
+        var ctx = { base: base, auth: token(), secret: '', report: report, cancelled: false,
+            deadline: Date.now() + KINO_PAIR_LIMIT_MS, abort: typeof window.AbortController === 'function' ? new window.AbortController() : null };
+        kinoPairing = ctx;
+        ctx.expiryTimer = setTimeout(function () { kinoPairEnd(ctx, 'expired'); }, KINO_PAIR_LIMIT_MS);
+        report('asking');
+        kinoPairRequest(ctx, 'POST', '/api/v1/access/ask', { name: 'KinoPult' }, '', function (status, asked) {
+            if (!kinoPairActive(ctx)) return;
+            if (status === 404) return kinoPairEnd(ctx, 'unsupported');
+            if (status === 429) return kinoPairEnd(ctx, 'busy');
+            if (status === 403) return kinoPairEnd(ctx, 'forbidden');
+            if (status !== 201 || !asked || typeof asked.secret !== 'string' ||
+                !asked.secret || asked.secret.length > 4096 || !/^[1-9][0-9]$/.test(asked.code) ||
+                typeof asked.code !== 'string' || !isFinite(asked.expires_in_secs) || Number(asked.expires_in_secs) <= 0)
+                return kinoPairEnd(ctx, 'failed');
+            ctx.secret = asked.secret;
+            var lifetime = Math.min(KINO_PAIR_LIMIT_MS, Number(asked.expires_in_secs) * 1000);
+            ctx.deadline = Math.min(ctx.deadline, Date.now() + lifetime);
+            clearTimeout(ctx.expiryTimer);
+            ctx.expiryTimer = setTimeout(function () { kinoPairEnd(ctx, 'expired'); }, Math.max(0, ctx.deadline - Date.now()));
+            report('code', asked.code);
+            kinoPairSchedule(ctx);
+        });
+    }
+
+    function kinoPairModal() {
+        var previous = Lampa.Controller.enabled();
+        var messages = {
+            asking: 'Запрос доступа к выбранному серверу…',
+            code: 'Откройте Seedpipe на вашем сервере. Разрешите доступ только если там показан тот же код.',
+            allowed: 'Seedpipe подключён: токен проверен и сохранён для этого адреса.',
+            expired: 'Время запроса истекло. Закройте окно и повторите вручную.',
+            denied: 'Доступ отклонён. Прежний токен не изменён.',
+            unsupported: 'Запрос доступа не поддерживается. Введите полный токен управления вручную.',
+            busy: 'Сервер пока не принимает новые запросы. Повторите вручную позже.',
+            forbidden: 'Seedpipe не разрешает запрос из этой сети. Проверьте Web apps / Control from network.',
+            mixed: 'HTTPS-страница не может безопасно обратиться к LAN по HTTP. Используйте локальный HTTPS или поддерживаемое приложение Lampa. Токен можно задать вручную.',
+            invalid: 'Для подключения нужен корректный адрес Seedpipe и взрослый профиль.',
+            verify: 'Полученный токен не прошёл проверку на этом сервере. Прежний токен сохранён.',
+            failed: 'Запрос не выполнен. Проверьте адрес, CORS, доступ к локальной сети и Seedpipe; используйте ручной токен при необходимости.'
+        };
+        function close() { kinoPairCancel(); }
+        Lampa.Modal.open({
+            title: 'Подключение по коду', size: 'large', mask: true,
+            html: $('<div class="broadcast__text"></div>').text(messages.asking),
+            onBack: function () {
+                close();
+                Lampa.Modal.close();
+                Lampa.Controller.toggle(previous && previous.name || 'settings');
+            },
+            onClose: close
+        });
+        kinoPairStart(function (state, code) {
+            var html = $('<div class="broadcast__text"></div>').text(messages[state]);
+            if (state === 'code') html.append($('<div style="font-size:3em;font-weight:bold;margin-top:.5em"></div>').text(code));
+            Lampa.Modal.update(html);
+        });
     }
 
     function intercepting() {
@@ -2448,6 +2628,12 @@
             param: { name: 'kinopult_server', type: 'input', values: '', default: '', placeholder: SCRIPT_ORIGIN },
             field: { name: t('seedpipe_url'), description: t('seedpipe_url_descr') },
             onChange: kinoServerChanged
+        });
+        Lampa.SettingsApi.addParam({
+            component: 'seedpipe',
+            param: { name: 'kinopult_pair_access', type: 'button' },
+            field: { name: 'Подключение по двузначному коду', description: 'Только по вашему запросу. Сверьте код в Seedpipe и разрешите доступ. Для старых версий используйте токен ниже.' },
+            onChange: kinoPairModal
         });
         Lampa.SettingsApi.addParam({
             component: 'seedpipe',

@@ -3,7 +3,7 @@ const memory=new Map(), requests=[], callbacks={}, noty=[], ajax=[];
 const window={appready:false,location:{protocol:'https:',host:'lampa.example',pathname:'/',href:'https://lampa.example/'},localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)}};
 const Lampa={Storage:{get:(k,d)=>d,field:()=> 'tmdb',set:()=>{}},Listener:{follow(){}},Maker:{module(){return{only(){return {}}}}},Account:{Permit:{child:false}},Activity:{active:()=>({component:'main'})},Controller:{enabled:()=>({name:'content'}),toggle(){}},Select:{show:o=>{callbacks.menu=o}},Noty:{show:t=>noty.push(t)}};
 let s=fs.readFileSync(require('path').join(__dirname,'../src/kinopult.js'),'utf8');
-s=s.replace(/\}\)\(\);\s*$/, 'window.test={kinoResumeStartMs,kinoPlayResumeMs,kinoFileStamp,kinoManualProgress,kinoStartAt,kinoAskPlay,kinoWarm,cancelWarm,postTimed,seedTimeline,kinoLocalRead,kinoLocalMerge,kinoLocalSnapshot,kinoLocalHistory,kinoLocalOverlay,kinoRecordPosition,kinoImportResume,kinoImportFiles,kinoLocalFileFor,addKinoStyle,addKinoCard,kinoCompletionId,kinoCompletionMarks,kinoSaveComplete,kinoResumeStamp,kinoIsComplete,kinoShelfCards,kinoBufferCard,kinoFinishPlayback,sendResume,kinoShelfMark,tracked,pending,resumeBusy,sealedPlayback,quickChoice,cardLink,kinoBufferPosterSources,nameSelf,kinoCinemaRows,kinoPauseEligible,kinoPauseInit,kinoDecorateExtensions,kinoLocalExtensionUrl,kinoNormalizeServer,server,token,kinoTokenChanged,kinoServerChanged,rawApi:api,init,kinoCleanEpisodeTitle,kinoPauseTimerInit,kinoCurrentPause,kinoBaseSnapshot,kinoCinemaQueue,kinoCinemaLoad,kinoInvalidateLibrary,setBinding:function(v,d){kinoPauseMediaBinding={video:v,hash:d.torrent_hash,file:Number(d.seedpipe_file_index)}},addKinoCinemaRows,KinoHistoryPage,addKinoHistoryMenu,setShelf:function(){kinoShelfAdded=true}};api=function(method,path,body,ok,fail){requests.push({method,path,body,ok,fail})};})();');
+s=s.replace(/\}\)\(\);\s*$/, 'window.test={kinoPairStart,kinoPairCancel,kinoResumeStartMs,kinoPlayResumeMs,kinoFileStamp,kinoManualProgress,kinoStartAt,kinoAskPlay,kinoWarm,cancelWarm,postTimed,seedTimeline,kinoLocalRead,kinoLocalMerge,kinoLocalSnapshot,kinoLocalHistory,kinoLocalOverlay,kinoRecordPosition,kinoImportResume,kinoImportFiles,kinoLocalFileFor,addKinoStyle,addKinoCard,kinoCompletionId,kinoCompletionMarks,kinoSaveComplete,kinoResumeStamp,kinoIsComplete,kinoShelfCards,kinoBufferCard,kinoFinishPlayback,sendResume,kinoShelfMark,tracked,pending,resumeBusy,sealedPlayback,quickChoice,cardLink,kinoBufferPosterSources,nameSelf,kinoCinemaRows,kinoPauseEligible,kinoPauseInit,kinoDecorateExtensions,kinoLocalExtensionUrl,kinoNormalizeServer,server,token,kinoTokenChanged,kinoServerChanged,rawApi:api,init,kinoCleanEpisodeTitle,kinoPauseTimerInit,kinoCurrentPause,kinoBaseSnapshot,kinoCinemaQueue,kinoCinemaLoad,kinoInvalidateLibrary,setBinding:function(v,d){kinoPauseMediaBinding={video:v,hash:d.torrent_hash,file:Number(d.seedpipe_file_index)}},addKinoCinemaRows,KinoHistoryPage,addKinoHistoryMenu,setShelf:function(){kinoShelfAdded=true}};api=function(method,path,body,ok,fail){requests.push({method,path,body,ok,fail})};})();');
 const context={window,document:{currentScript:null},Lampa,requests,console,Date,URL,$:{ajax:o=>{ajax.push(o);return{}}},setTimeout,clearTimeout,setInterval,clearInterval};vm.runInNewContext(s,context);
 const t=window.test, h='a'.repeat(40), h2='b'.repeat(40), h3='c'.repeat(40), now=Date.now(), time=Math.floor(now/1000)-20;
 const link={source:'tmdb',media:'movie',id:'123'};
@@ -221,4 +221,115 @@ test('watched_at after cleared resume wins and stale remote progress cannot resu
     t.kinoImportFiles(tor,[fresh]);assert.equal(t.kinoLocalRead()[0].file.resume_position_ms,12000);
     assert(!t.kinoLocalRead()[0].file.kinoReset);
 });
-console.log('PASS',passed,'tests; no real network or player actions');
+
+// Pairing transport is deliberately independent of the authenticated Ajax path.
+// The fake fetch rejects redirections without ever invoking a real endpoint.
+(async function pairingTests(){
+    const saved={kinopult_server:'https://seed.example:7443',kinopult_control_token:'OLD-TEST-TOKEN',kinopult_token_origin:'https://seed.example:7443'};
+    let calls=[],reports=[],timers=new Map(),seq=0;
+    const origin=saved.kinopult_server;
+    function config(){
+        t.kinoPairCancel(); calls=[]; reports=[]; timers.clear();
+        saved.kinopult_server=origin; saved.kinopult_control_token='OLD-TEST-TOKEN'; saved.kinopult_token_origin=origin;
+        Lampa.Account.Permit.child=false;
+        Lampa.Storage.get=(k,d)=>Object.hasOwn(saved,k)?saved[k]:d;
+        Lampa.Storage.set=(k,v)=>saved[k]=v;
+        window.location.protocol='https:';
+        window.AbortController=AbortController;
+        window.fetch=(url,options)=>new Promise((resolve,reject)=>calls.push({url,options,resolve,reject}));
+        context.setTimeout=(f,ms)=>{timers.set(++seq,{f,ms});return seq};
+        context.clearTimeout=id=>timers.delete(id);
+    }
+    function begin(){t.kinoPairStart((state,code)=>reports.push([state,code]));}
+    const flush=()=>new Promise(resolve=>setImmediate(resolve));
+    async function answer(status,body,overrides={}){
+        const r=calls.shift();assert(r);
+        r.resolve({status,url:new URL(r.url).href,redirected:false,json:()=>Promise.resolve(body),...overrides});
+        await flush();return r;
+    }
+    function tick(ms){const e=[...timers].find(([,v])=>v.ms===ms);assert(e);timers.delete(e[0]);e[1].f();}
+    const asked={secret:'FAKE-PAIR-SECRET',code:'42',expires_in_secs:60};
+    const status=()=>reports.at(-1)[0];
+    async function pending(){
+        begin();
+        assert.equal(calls[0].url,origin+'/api/v1/access/ask');
+        assert.equal(calls[0].options.headers.Authorization,undefined);
+        assert.equal(calls[0].options.redirect,'error');
+        assert.equal(calls[0].options.credentials,'omit');
+        assert.equal(calls[0].options.referrerPolicy,'no-referrer');
+        await answer(201,asked);
+        assert.deepStrictEqual(reports.at(-1),['code','42']);
+        tick(2000);
+        assert.equal(calls[0].url,origin+'/api/v1/access/claim');
+        assert.equal(JSON.parse(calls[0].options.body).secret,asked.secret);
+        assert.equal(calls[0].options.headers.Authorization,undefined);
+    }
+    async function run(name,fn){config();await fn();passed++;console.log('PASS',name);}
+    await run('pairing only by request; ask/claim without old credential, then validate and bind',async()=>{
+        assert.equal(calls.length,0);await pending();
+        await answer(200,{status:'pending'});tick(2000);
+        await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+        assert.equal(saved.kinopult_control_token,'OLD-TEST-TOKEN');
+        assert.equal(calls[0].url,origin+'/api/v1/torrents?limit=1');
+        assert.equal(calls[0].options.headers.Authorization,'Bearer NEW-TEST-TOKEN');
+        await answer(200,[]);
+        assert.equal(status(),'allowed');
+        assert.equal(saved.kinopult_control_token,'NEW-TEST-TOKEN');
+        assert.equal(saved.kinopult_token_origin,origin);assert.equal(timers.size,0);
+    });
+    await run('manual credential remains on old server, denied or invalid claim',async()=>{
+        begin();await answer(404,{});assert.equal(status(),'unsupported');
+        await pending();await answer(200,{status:'denied'});assert.equal(status(),'denied');
+        await pending();await answer(200,{status:'allowed',token:'BAD TOKEN'});assert.equal(status(),'failed');
+        assert.equal(saved.kinopult_control_token,'OLD-TEST-TOKEN');assert.equal(calls.length,0);
+    });
+    await run('cancel pending and stale success cannot write a token',async()=>{
+        await pending();const r=calls[0];t.kinoPairCancel();assert(r.options.signal.aborted);
+        await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+        assert.equal(calls.length,0);assert.equal(timers.size,0);assert.equal(saved.kinopult_control_token,'OLD-TEST-TOKEN');
+    });
+    await run('origin change during verification cannot bind a token to the wrong server',async()=>{
+        await pending();await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+        saved.kinopult_server='https://other.example';t.kinoServerChanged();
+        await answer(200,[]);assert.equal(saved.kinopult_control_token,'');assert.equal(saved.kinopult_token_origin,'');
+    });
+    await run('manual token edit or child-profile change invalidates pending attempt',async()=>{
+        await pending();saved.kinopult_control_token='MANUAL-TEST-TOKEN';t.kinoTokenChanged();
+        await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+        assert.equal(saved.kinopult_control_token,'MANUAL-TEST-TOKEN');
+        await pending();Lampa.Account.Permit.child=true;await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+        assert.equal(calls.length,0);assert.equal(timers.size,0);
+    });
+    await run('expiry and failed verification preserve old credentials',async()=>{
+        await pending();tick(60000);assert.equal(status(),'expired');await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+        await pending();await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+        await answer(401,{});assert.equal(status(),'verify');assert.equal(saved.kinopult_control_token,'OLD-TEST-TOKEN');
+    });
+    await run('redirect and malformed server answers are rejected',async()=>{
+        begin();await answer(201,asked,{url:'https://other.example/api/v1/access/ask',redirected:true});
+        assert.equal(status(),'failed');assert.equal(calls.length,0);
+        begin();await answer(201,{...asked,code:'<b>42</b>'});assert.equal(status(),'failed');
+        await pending();await answer(200,{status:'allowed',token:'NEW-TEST-TOKEN'});
+        await answer(200,{});assert.equal(status(),'verify');
+        assert.equal(saved.kinopult_control_token,'OLD-TEST-TOKEN');
+    });
+    await run('HTTPS mixed content, supported loopback, cloud origin and missing fetch',async()=>{
+        saved.kinopult_server='http://seed.example:7373';begin();assert.equal(status(),'mixed');assert.equal(calls.length,0);
+        saved.kinopult_server='http://127.0.0.1:7373';begin();assert.equal(calls[0].url,saved.kinopult_server+'/api/v1/access/ask');
+        t.kinoPairCancel();calls=[];
+        saved.kinopult_server='https://andrei-s96s.github.io';begin();assert.equal(status(),'invalid');assert.equal(calls.length,0);
+        saved.kinopult_server=origin;delete window.fetch;begin();assert.equal(status(),'unsupported');assert.equal(calls.length,0);
+    });
+    await run('429 does not automatically repeat and 404 claim is expired',async()=>{
+        begin();await answer(429,{});assert.equal(status(),'busy');assert.equal(timers.size,0);
+        await pending();await answer(404,{});assert.equal(status(),'expired');assert.equal(timers.size,0);
+    });
+    await run('new explicit attempt cancels old one and ignores stale callbacks',async()=>{
+        begin();const stale=calls.shift();begin();assert(stale.options.signal.aborted);
+        stale.resolve({status:201,url:stale.url,redirected:false,json:()=>Promise.resolve(asked)});await flush();
+        assert.equal(status(),'asking');await answer(201,{...asked,code:'56'});assert.equal(reports.at(-1)[1],'56');
+    });
+    t.kinoPairCancel();
+    console.log('PASS',passed,'tests; no real network or player actions');
+})().catch(e=>{console.error(e);process.exitCode=1});
+

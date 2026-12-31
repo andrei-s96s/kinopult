@@ -1,6 +1,6 @@
 # KinoPult for Lampa
 
-**0.1.0 beta 4** — an independent, TV-first extension for your own Seedpipe server.
+**0.1.0 beta 5** — an independent, TV-first extension for your own Seedpipe server.
 
 Recommended server: **[Seedpipe 1.10.1](https://github.com/lieranderl/seedpipe/releases/tag/v1.10.1)**. Older API compatibility is preserved where supported by a fallback. Physical TV validation is ongoing.
 
@@ -22,12 +22,12 @@ TorrServer is a mature streaming server and can remain installed for regular Lam
 
    https://andrei-s96s.github.io/kinopult/kinopult.js
 
-   For a fixed beta 4, use the [pinned release URL](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/kinopult.js); [beta 3](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.3/kinopult.js), [beta 2](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.2/kinopult.js) and [beta 1](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.1/kinopult.js) remain available for rollback.
+   For a fixed beta 5, use the [pinned release URL](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.5/kinopult.js); [beta 4](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/kinopult.js), [beta 3](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.3/kinopult.js), [beta 2](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.2/kinopult.js) and [beta 1](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.1/kinopult.js) remain available for rollback.
 
-4. Restart Lampa. Open **KinoPult · Seedpipe** settings, enter your own server origin and its management token, then test the connection. For Seedpipe on the same device use http://127.0.0.1:7373; on a separate LAN server use its actual address.
+4. Restart Lampa. Open **KinoPult · Seedpipe** settings, enter your own server origin and choose **Connect by two-digit code**. Match the number displayed in Seedpipe and approve. KinoPult validates the received token on that same origin before storing it. You can also enter the complete management token manually, then test the connection. For Seedpipe on the same device use http://127.0.0.1:7373; on a separate LAN server use its actual address.
 5. Select Seedpipe on a media card. Regular Lampa playback remains available.
 
-The token is not the short pairing code. This beta uses the management token rather than the two-digit pairing flow. See the [upstream Lampa guide](https://github.com/lieranderl/seedpipe/blob/v1.10.1/docs/lampa.md) for networking, local API access and platform-specific setup. Enable LAN control only on a trusted network. Use authenticated HTTPS/VPN for remote access; the extension never requires forwarding the management port (usually 7373). A separate fixed BitTorrent TCP/UDP peer port may optionally be forwarded; do not share it between two media servers.
+The token is not the short pairing code. Pairing is explicitly requested from settings, never automatically. Old servers returning 404 and clients without Fetch retain manual-token setup. Closing the modal, changing origin/token, denial, expiry or failed validation cannot save a stale claim. The management token is sent only to the selected origin, with redirects rejected; a pending request on the server expires naturally. HTTPS Lampa pages cannot automatically downgrade to LAN HTTP; use supported Lampa or local HTTPS. See the [upstream Lampa guide](https://github.com/lieranderl/seedpipe/blob/v1.10.1/docs/lampa.md) for networking, local API access and platform-specific setup. Enable LAN control only on a trusted network. Use authenticated HTTPS/VPN for remote access; the extension never requires forwarding the management port (usually 7373). A separate fixed BitTorrent TCP/UDP peer port may optionally be forwarded; do not share it between two media servers.
 
 ## Features
 
@@ -46,13 +46,13 @@ GitHub Pages distributes only static plugin code. Your Seedpipe server remains u
 
 Browser local-network access and CORS rules still apply. The script's hosting origin is not the page origin. Trusted LAN, supported TV wrapper or authenticated HTTPS is required. Do not weaken browser protections to install this beta.
 
-The integration originated with Seedpipe 1.4.0 and Lampa 3.x. Seedpipe 1.10.1's read-only library, resume and file APIs were verified after a real macOS server upgrade. Beta 4's timed/private prebuffer and local history behavior is covered by automated tests, not physical playback certification. Older versions use compatible fallbacks; not every intermediate server version or external player has been physically tested. UI is currently Russian. Unsupported optional TV features fall back where possible.
+The integration originated with Seedpipe 1.4.0 and Lampa 3.x. Seedpipe 1.10.1's read-only library, resume and file APIs were verified after a real macOS server upgrade. Beta 5's timed/private prebuffer and local history behavior is covered by automated tests, not physical playback certification. Older versions use compatible fallbacks; not every intermediate server version or external player has been physically tested. UI is currently Russian. Unsupported optional TV features fall back where possible.
 
-Beta 4 stores up to 300 recent progress/history records in local Lampa storage per device and configured server. Connect to Seedpipe once and open History to import available previous records. Playback and discovery of the next episode still need Seedpipe. No CUB cross-device synchronization is provided. Clearing application data clears the local copy.
+Beta 5 stores up to 300 recent progress/history records in local Lampa storage per device and configured server. Connect to Seedpipe once and open History to import available previous records. Playback and discovery of the next episode still need Seedpipe. No CUB cross-device synchronization is provided. Clearing application data clears the local copy.
 
-Beta 4 uses the timed prebuffer API with a fallback for older servers and isolated private prebuffer sessions, accounts for estimated server resume times once, and retains explicit local reset markers against stale old server progress.
+Beta 5 uses the timed prebuffer API with a fallback for older servers and isolated private prebuffer sessions, accounts for estimated server resume times once, and retains explicit local reset markers against stale old server progress.
 
-The permanent URL https://andrei-s96s.github.io/kinopult/kinopult.js serves the current public release and stays the same across updates. Fully restart Lampa after a new release; caching may delay the download. The current [fixed beta 4 build](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/kinopult.js), [LAN installation ZIP](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/kinopult-0.1.0-beta.4.zip) and [SHA256SUMS](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/SHA256SUMS) remain available. The fixed version URL remains available for rollback and predictable upgrades. Do not install both URLs at once. The separate /beta/kinopult.js channel currently serves the same beta. There is no stable release yet.
+The permanent URL https://andrei-s96s.github.io/kinopult/kinopult.js serves the current public release and stays the same across updates. Fully restart Lampa after a new release; caching may delay the download. The current [fixed beta 5 build](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.5/kinopult.js), [LAN installation ZIP](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.5/kinopult-0.1.0-beta.5.zip) and [SHA256SUMS](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.5/SHA256SUMS) remain available. The fixed version URL remains available for rollback and predictable upgrades. Do not install both URLs at once. The separate /beta/kinopult.js channel currently serves the same beta. There is no stable release yet.
 
 ## Development
 
