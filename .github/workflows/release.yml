@@ -1,0 +1,124 @@
+name: Publish KinoPult release
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - .github/workflows/release.yml
+    tags:
+      - 'v*'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kinopult-release
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.repository == 'andrei-s96s/kinopult'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require current approved main commit and matching tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+          commit=$(git rev-parse HEAD)
+          main_commit=$(git ls-remote origin refs/heads/main | cut -f1)
+          [[ "$commit" == "$main_commit" && "$commit" == "$GITHUB_SHA" ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          else
+            [[ "$GITHUB_REF_NAME" == main ]]
+          fi
+          printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
+      - run: npm run check
+      - run: npm test
+      - run: python3 scripts/test_release_package.py
+      - name: Verify pinned distribution and prepare release assets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          python3 scripts/release_package.py --check --notes release/release-notes.md
+          cp "docs/v$VERSION/kinopult.js" "docs/v$VERSION/kinopult-$VERSION.zip" "docs/v$VERSION/SHA256SUMS" release/
+          (cd release && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.validate.outputs.version }}
+      EXPECTED_SHA: ${{ needs.validate.outputs.commit }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release
+          path: release
+      - name: Publish exact verified assets (never overwrite an existing release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          tag="v$VERSION"
+          zip="kinopult-$VERSION.zip"
+          repo="https://github.com/$GH_REPO.git"
+          (cd release && sha256sum -c SHA256SUMS)
+          # Recheck main after the read-only validation: never publish an older
+          # candidate if another release has already advanced main.
+          [[ "$(git ls-remote "$repo" refs/heads/main | cut -f1)" == "$EXPECTED_SHA" ]]
+          refs=$(git ls-remote "$repo" "refs/tags/$tag" "refs/tags/$tag^{}")
+          peeled=$(printf '%s\n' "$refs" | awk '$2 ~ /\^\{\}$/ {print $1}')
+          tag_commit=${peeled:-$(printf '%s\n' "$refs" | awk 'NR==1{print $1}')}
+          verify_download() {
+            dest=$(mktemp -d)
+            for file in kinopult.js "$zip" SHA256SUMS; do
+              gh release download "$tag" --pattern "$file" --dir "$dest" --repo "$GH_REPO"
+              cmp "release/$file" "$dest/$file"
+            done
+            (cd "$dest" && sha256sum -c SHA256SUMS)
+          }
+          if gh release view "$tag" --repo "$GH_REPO" --json isDraft,assets > existing.json 2>/dev/null; then
+            # A prior interrupted draft is deliberately not modified automatically.
+            node -e "const d=require('./existing.json'); if(d.isDraft || d.assets.length!==3)process.exit(1)"
+            verify_download
+            echo "Release already published with identical assets"
+            exit 0
+          fi
+          if [[ -n "$tag_commit" && "$tag_commit" != "$EXPECTED_SHA" ]]; then
+            # Historical versions were already released from their own commit.
+            # They are never retagged, even if docs/CI subsequently changed.
+            echo "Tag already exists at a different commit; refusing to rewrite it" >&2
+            exit 1
+          fi
+          args=(--draft --title "KinoPult $VERSION" --notes-file release/release-notes.md)
+          if [[ "$VERSION" == *-beta.* ]]; then args+=(--prerelease); fi
+          if [[ -n "$tag_commit" ]]; then args+=(--verify-tag); else args+=(--target "$EXPECTED_SHA"); fi
+          gh release create "$tag" "${args[@]}" release/kinopult.js "release/$zip" release/SHA256SUMS --repo "$GH_REPO"
+          verify_download
+          gh release edit "$tag" --draft=false --repo "$GH_REPO"
+          gh release view "$tag" --json url,isDraft --repo "$GH_REPO"

@@ -8,6 +8,7 @@
 - Isolated regression checks and public-data safety checks.
 - Device-local offline Continue/history; safe merging of newer exact positions.
 - Seedpipe 1.10.1 timed and private prebuffer compatibility, with old API fallback and watched/reset reconciliation.
+- Versioned package generation, integrity verification and automatic GitHub release publication after main review.
 
 ## Next: validation before a stable channel
 
