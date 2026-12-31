@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-beta.4
+
+- Start warming at the actual playback time on Seedpipe 1.8+, falling back to the byte estimate for older versions.
+- Independent manual and playback prebuffer sessions; cancel only the one owned by this client, reopen once if expired. Explicit play can continue without warming if private slots are occupied.
+- Back up estimated server resume times by 10 seconds once, without changing exact local positions.
+- Import watched_at independently of resume_at. Explicit watched/reset actions serialize after old pending position writes; reset stays local when offline and older server records cannot resurrect it.
+- Supported video extensions add MK3D, M2T, M2V and OGV.
+- 46 automated tests; no real network or player actions.
+
 ## 0.1.0-beta.3
 
 - Device-local progress and watched history, available when Seedpipe is offline.

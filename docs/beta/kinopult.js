@@ -16,11 +16,11 @@
 
     /** seedpipe's version: its build writes it here when it embeds this file
      *  (crates/httpd/build.rs); a copy taken from the source says "dev". */
-    var VERSION = '0.1.0-beta.3';
+    var VERSION = '0.1.0-beta.4';
     if (VERSION.charAt(0) === '@') VERSION = 'dev';
     /** Containers Lampa's players are asked to open. */
-    var VIDEO = ['mkv', 'mp4', 'm4v', 'avi', 'mov', 'webm', 'ts', 'm2ts', 'mts', 'trp', 'tp', 'wmv', 'asf',
-        'mpg', 'mpeg', 'vob', '3gp', '3g2', 'divx', 'flv', 'rm', 'rmvb', 'dat'];
+    var VIDEO = ['mkv', 'mk3d', 'mp4', 'm4v', 'avi', 'mov', 'webm', 'ts', 'm2ts', 'mts', 'm2t', 'trp', 'tp', 'wmv', 'asf',
+        'mpg', 'mpeg', 'm2v', 'vob', 'ogv', '3gp', '3g2', 'divx', 'flv', 'rm', 'rmvb', 'dat'];
     /** Playback links live this long (the server's maximum), so a long film never outlives its URL. */
     var LINK_TTL = 43200;
     /** How long a magnet may take to resolve before the plugin gives up. */
@@ -272,6 +272,22 @@
         return $.ajax(options);
     }
 
+    // The start_ms field was introduced in Seedpipe 1.8. Older 1.x
+    // rejects unfamiliar fields; retry with the byte estimate, only once.
+    function postTimed(path, body, ok, fail, timeout) {
+        var base = server(), auth = token();
+        var valid = function () { return base === server() && auth === token(); };
+        var success = function (state) { if (valid()) ok(state); else fail({status: 401, code: 'token-required'}); };
+        var failed = function (problem) {
+            if (!valid()) return fail({status: 401, code: 'token-required'});
+            if (problem.status !== 400 || body.start_ms === undefined) return fail(problem);
+            var legacy = {};
+            Object.keys(body).forEach(function (key) { if (key !== 'start_ms') legacy[key] = body[key]; });
+            api('POST', path, legacy, success, fail, timeout);
+        };
+        return api('POST', path, body, success, failed, timeout);
+    }
+
     /** A plain-http address on this device, which an https page may still call. */
     var LOOPBACK = /^http:\/\/(127(\.\d{1,3}){3}|localhost|\[::1\])(:\d+)?(\/|$)/i;
 
@@ -452,11 +468,26 @@
      * ahead. An in-progress mark wins over watched: a file stays watched while
      * it is watched again, and that rewatch is where to resume.
      */
+    function kinoResumeStartMs(file) {
+        var ms = Number(file && file.resume_position_ms);
+        return isFinite(ms) ? Math.max(0, ms - (file.resume_estimated === true ? 10000 : 0)) : 0;
+    }
+
+    function kinoPlayResumeMs(play, file) {
+        var ms = Number(play && play.resume_position_ms);
+        if (isFinite(ms) && ms >= 0 && play.resume_position_ms != null) {
+            // Old server may still return the exact raw offset-derived estimate.
+            return file.resume_estimated === true && ms === Number(file.resume_position_ms) ?
+                kinoResumeStartMs(file) : ms;
+        }
+        return 0;
+    }
+
     function seedTimeline(view, file) {
         if (file.resume_position_ms && file.resume_in_progress) {
-            var time = Math.round(file.resume_position_ms / 1000);
+            var time = Math.round(kinoResumeStartMs(file) / 1000);
             var duration = Math.round((file.duration_ms || file.resume_duration_ms || 0) / 1000);
-            if (time > (view.time || 0) + 5) {
+            if (time > (view.time || 0) + 5 || file.resume_estimated && Math.round(file.resume_position_ms / 1000) >= (view.time || 0) && time !== view.time) {
                 view.time = time;
                 if (duration) view.duration = duration;
                 if (view.duration) view.percent = Math.min(100, Math.round(time / view.duration * 100));
@@ -515,6 +546,13 @@
         return Date.parse(stamp || '') || 0;
     }
 
+    function kinoFileStamp(file) {
+        var resume = kinoResumeStamp(file);
+        // watched_at is independent: marking watched can clear resume_at.
+        return file && file.watched && !file.resume_in_progress ?
+            Math.max(resume, kinoResumeStamp({resume_at: file.watched_at})) : resume;
+    }
+
     function kinoIsComplete(entry, link, marks) {
         var key = kinoCompletionId(link, entry.info_hash, entry.file_index), stamp = kinoResumeStamp(entry);
         var duration = Number(entry.duration_ms), position = Number(entry.resume_position_ms);
@@ -557,14 +595,15 @@
             return plainText(String(part).split(/[\\/]/).pop()).slice(0, 250);
         });
         if (path.length > 1 && !/(?:[Ss]eason|[Сс]езон|[Ss])[ ._-]*\d{1,2}/.test(path[0])) path = path.slice(-1);
-        var stamp = kinoResumeStamp(file), ms = Number(file.resume_position_ms), duration = Number(file.duration_ms || file.resume_duration_ms);
+        var stamp = kinoFileStamp(file), ms = Number(file.resume_position_ms), duration = Number(file.duration_ms || file.resume_duration_ms);
         if (!isFinite(ms) || ms < 0 || ms > 864000000) ms = 0;
         if (!isFinite(duration) || duration < 0 || duration > 864000000) duration = 0;
-        var active = !!file.resume_in_progress && ms > 0 && (!duration || ms / duration < .95);
-        var complete = !active && (file.watched === true || file.resume_finished === true || duration > 0 && ms / duration >= .95);
-        if (!active && !complete) return null;
+        var reset = file.kinoReset === true;
+        var active = !reset && !!file.resume_in_progress && ms > 0 && (!duration || ms / duration < .95);
+        var complete = !reset && !active && (file.watched === true || file.resume_finished === true || duration > 0 && ms / duration >= .95);
+        if (!active && !complete && !reset) return null;
         return {index: +file.index, path: path, resume_at: stamp, resume_position_ms: ms,
-            duration_ms: duration, resume_in_progress: active, watched: complete, resume_finished: complete};
+            duration_ms: duration, resume_estimated: active && file.resume_estimated === true, kinoReset: reset, resume_in_progress: active, watched: complete, resume_finished: complete};
     }
 
     function kinoLocalRead() {
@@ -637,7 +676,7 @@
         resume.forEach(function (r) {
             if (!r || !byHash[r.info_hash]) return;
             incoming.push({torrent: byHash[r.info_hash], file: {index: r.file_index, path: r.path,
-                resume_at: r.resume_at, resume_position_ms: r.resume_position_ms, duration_ms: r.duration_ms,
+                resume_at: r.resume_at, watched_at: r.watched_at, resume_position_ms: r.resume_position_ms, resume_estimated: r.resume_estimated, duration_ms: r.duration_ms,
                 resume_in_progress: !r.resume_finished && !r.watched && !(Number(r.percent) >= 100),
                 watched: r.watched || Number(r.percent) >= 100, resume_finished: r.resume_finished}});
         });
@@ -666,7 +705,7 @@
             // records for removed releases are retained.
             if (remote && known[h] && !online && !row.local) return;
             resume[key] = {info_hash: h, file_index: f.index, path: f.path, resume_at: f.resume_at,
-                resume_position_ms: f.resume_position_ms, duration_ms: f.duration_ms,
+                resume_position_ms: f.resume_position_ms, duration_ms: f.duration_ms, resume_estimated: f.resume_estimated,
                 kinoLocal: true, kinoUnavailable: !!remote && !known[h]};
         });
         return {torrents: Object.keys(torrents).map(function(h){return torrents[h];}),
@@ -678,6 +717,7 @@
         var groups = Object.create(null), active = Object.create(null);
         kinoLocalRead().forEach(function (row) {
             var torrent = row.torrent, f = row.file, hash = torrent.info_hash, link = cardLink(torrent.description_url);
+            if (f.kinoReset) return;
             var movie = cardOf(torrent), series = isTv(movie) || torrent.category === 'series';
             var ep = series ? frameEpisode({movie: movie}, {file: f, ep: episodeOf(f, true)}) : null;
             if (series && !ep) return;
@@ -699,7 +739,7 @@
             if (!f) return file;
             var copy = {};
             Object.keys(file).forEach(function(k){copy[k] = file[k];});
-            ['resume_at','resume_position_ms','duration_ms','resume_in_progress','watched','resume_finished'].forEach(function(k){copy[k] = f[k];});
+            ['resume_at','resume_position_ms','duration_ms','resume_in_progress','resume_estimated','watched','resume_finished','kinoReset'].forEach(function(k){copy[k] = f[k];});
             return copy;
         });
     }
@@ -709,7 +749,7 @@
         for (var i=0; i<rows.length; i++) {
             var row = rows[i], f = row.file;
             if (row.torrent.info_hash === String(hash).toLowerCase() && f.index === Number(file.index) &&
-                row.local && f.resume_at > kinoResumeStamp(file)) return f;
+                row.local && f.resume_at >= kinoFileStamp(file)) return f;
         }
         return null;
     }
@@ -719,8 +759,61 @@
     var resumeBusy = {};
     var flushNeeded = {};
     var sealedPlayback = {};
+    var manualProgress = {};
+
+    function kinoManualProgress(target, file, watched, done, failed) {
+        if (!target || !file || target.base !== server()) return;
+        var scope = {base: server(), auth: token()};
+        var stamp = Date.now(), hash = target.hash, index = Number(target.file);
+        var matching = Object.keys(tracked).filter(function (key) {
+            var other = tracked[key];
+            return other.base === target.base && other.hash === hash && Number(other.file) === index;
+        });
+        var path = '/api/v1/torrents/' + hash + '/files/' + index;
+        var action = {run: function () {
+            if (action.running || matching.some(function (key) { return !!resumeBusy[key]; })) return;
+            action.running = true;
+            function clear() {
+                matching.forEach(function (key) { if (manualProgress[key] === action) delete manualProgress[key]; });
+            }
+            if (server() !== scope.base || token() !== scope.auth) { clear(); return; }
+            api(watched ? 'PUT' : 'DELETE', path + (watched ? '/watched' : '/resume'), undefined,
+                function () { clear(); if (server() === scope.base && token() === scope.auth && done) done(); },
+                function (problem) { clear(); if (server() === scope.base && token() === scope.auth && failed) failed(problem); }, 10000);
+        }};
+        matching.forEach(function (key) {
+            // A stale end or close event is not a new playback; ready unseals.
+            delete pending[key];
+            delete flushNeeded[key];
+            sealedPlayback[key] = true;
+            manualProgress[key] = action;
+        });
+        // A reset tombstone prevents an older server mark from resurrecting
+        // offline. A genuinely newer observed mark or new playback still wins.
+        var copy = {index: index, path: file.path, resume_at: stamp, resume_position_ms: watched ? Number(file.duration_ms || file.resume_duration_ms) || 0 : 0,
+            duration_ms: file.duration_ms || file.resume_duration_ms, resume_in_progress: false, watched: watched, resume_finished: watched, kinoReset: !watched};
+        var torrent = target.torrent;
+        if (torrent) kinoLocalMerge([{torrent: torrent, file: copy, local: true}]);
+        if (watched) kinoSaveComplete(target.completionKey, stamp);
+        else {
+            try {
+                var marks = kinoCompletionMarks();
+                delete marks[target.completionKey];
+                window.localStorage.setItem(KINO_COMPLETION_KEY, JSON.stringify(marks));
+                if (target.movieKey) {
+                    var old = Lampa.Storage.get('seedpipe_movie_positions', []);
+                    if (Array.isArray(old)) Lampa.Storage.set('seedpipe_movie_positions', old.filter(function (one) { return one.key !== target.movieKey; }));
+                }
+            } catch (_) {}
+        }
+        kinoInvalidateLibrary();
+        var cacheKey = hash + ':' + index;
+        delete kinoLocalWriteAt[cacheKey];
+        action.run();
+    }
 
     function sendResume(timelineHash) {
+        if (manualProgress[timelineHash]) return;
         var entry = pending[timelineHash];
         if (entry) kinoRecordPosition(entry, true);
         if (resumeBusy[timelineHash]) { flushNeeded[timelineHash] = true; return; }
@@ -735,6 +828,7 @@
         if (entry.duration > 0) body.duration_ms = Math.round(entry.duration * 1000);
         var done = function (ok) {
             delete resumeBusy[timelineHash];
+            if (manualProgress[timelineHash]) { manualProgress[timelineHash].run(); return; }
             if (target.base && target.base !== server()) return;
             if (ok) {
                 kinoInvalidateLibrary();
@@ -832,7 +926,12 @@
     var justStarted = null;
 
     function closeSession() {
-        if (session) { stopAutoWarm(session); stopEpisodeFrames(session); session.cancelled = true; }
+        if (session) {
+            stopAutoWarm(session);
+            stopEpisodeFrames(session);
+            session.cancelled = true;
+            (session.items || []).forEach(function (item) { cancelWarm(item.kinoWarm); item.kinoWarm = null; });
+        }
         session = null;
     }
 
@@ -979,12 +1078,14 @@
                 var local = kinoLocalFileFor(ctx.hash, file);
                 if (local) {
                     file.resume_position_ms = local.resume_position_ms;
+                    file.resume_estimated = local.resume_estimated === true;
+                    file.kinoReset = local.kinoReset === true;
                     file.resume_in_progress = local.resume_in_progress;
                     file.resume_finished = local.resume_finished;
                     file.watched = local.watched;
                     file.resume_at = local.resume_at;
                     file.duration_ms = local.duration_ms || file.duration_ms;
-                    view.time = local.resume_position_ms / 1000;
+                    view.time = kinoResumeStartMs(local) / 1000;
                     view.duration = (file.duration_ms || 0) / 1000;
                     view.percent = local.watched ? 100 : view.duration ? Math.min(100, Math.round(100 * view.time / view.duration)) : 0;
                     localUpdate(view);
@@ -1035,31 +1136,32 @@
         clearTimeout(w.start);
         clearTimeout(w.poll);
         clearTimeout(w.end);
-        if (w.path) api('DELETE', w.path, undefined);
+        if (w.path) cancelWarm(w);
         w.label.text('');
     }
     function startAutoWarm(ctx, item, label) {
         var file = item.file, seconds = prebufferSeconds(), offset = file.resume_offset;
+        if (file.kinoLocalPosition && file.duration_ms > 0 && file.bytes > 0) offset = Math.min(file.bytes - 1, Math.floor(file.bytes * kinoResumeStartMs(file) / file.duration_ms));
         if (ctx.cancelled || ctx.starting || ctx.autoWarmTried || !seconds || !file.resume_in_progress ||
             !file.resume_position_ms || typeof offset !== 'number' || !isFinite(offset) || offset < 0 || offset >= file.bytes) return;
         ctx.autoWarmTried = true;
-        var w = {label: label};
+        var w = {label: label, base: server(), auth: token()};
         ctx.autoWarm = w;
         var path = '/api/v1/torrents/' + ctx.hash + '/files/' + file.index + '/prebuffer';
         function stop() { if (!w.stopped) stopAutoWarm(ctx); }
         function show(state) {
             if (w.stopped || ctx.cancelled) return;
             label.text(state.ready ? 'Готово к старту' : 'Предзагрузка: ' + Math.max(0, Math.min(100, Math.round(state.percent || 0))) + '%');
-            if (!state.ready) w.poll = setTimeout(function () { if (!w.stopped) api('GET', w.path, undefined, show, stop, 5000); }, 1200);
+            if (!state.ready) w.poll = setTimeout(function () { if (!w.stopped && w.base === server() && w.auth === token()) api('GET', w.path, undefined, show, stop, 5000); else stop(); }, 1200);
         }
         w.start = setTimeout(function () {
             if (w.stopped || ctx.cancelled || ctx.starting) return stop();
             label.text('Готовлю серию…');
             w.end = setTimeout(stop, 20000);
-            api('POST', path, {start_bytes: Math.floor(offset), seconds: seconds === 'auto' ? 8 : Math.min(8, seconds), new_session: true}, function (state) {
-                if (!state || !state.session_id) return stop();
+            postTimed(path, {start_ms: kinoResumeStartMs(file), start_bytes: Math.floor(offset), seconds: seconds === 'auto' ? 8 : Math.min(8, seconds), new_session: true}, function (state) {
+                if (!state || !state.session_id || state.shared !== false) return stop();
                 var own = path + '/' + encodeURIComponent(state.session_id);
-                if (w.stopped || ctx.cancelled) { api('DELETE', own, undefined); return; }
+                if (w.stopped || ctx.cancelled) { cancelWarm({path: own, base: w.base, auth: w.auth}); return; }
                 w.path = own;
                 show(state);
             }, stop, 5000);
@@ -1291,22 +1393,25 @@
             onSelect: function (choice) {
                 var path = '/api/v1/torrents/' + ctx.hash + '/files/' + item.file.index;
                 var view = item.view;
-                if (choice.watched) {
-                    view.percent = 100;
-                    view.time = view.duration || 0;
+                if (choice.watched || choice.reset) {
+                    var target = tracked[view.hash];
+                    if (!target || manualProgress[view.hash]) return;
+                    var watched = !!choice.watched;
+                    view.percent = watched ? 100 : 0;
+                    view.time = watched ? view.duration || 0 : 0;
+                    item.file.resume_position_ms = view.time * 1000;
+                    item.file.resume_offset = 0;
+                    item.file.resume_estimated = false;
+                    item.file.resume_in_progress = false;
+                    item.file.resume_finished = watched;
+                    item.file.watched = watched;
+                    item.file.kinoLocalPosition = true;
+                    item.file.kinoReset = !watched;
+                    item.file.resume_at = Date.now();
                     localUpdate(view);
-                    api('PUT', path + '/watched', undefined, function () {
-                        var target = tracked[view.hash];
-                        kinoSaveComplete(target && target.completionKey, Date.now());
-                        Lampa.Noty.show('Отмечено просмотренным');
-                    }, notify);
-                }
-                if (choice.reset) {
-                    view.percent = 0;
-                    view.time = 0;
-                    localUpdate(view);
-                    api('DELETE', path + '/watched', undefined, kinoInvalidateLibrary);
-                    api('DELETE', path + '/resume', undefined, kinoInvalidateLibrary);
+                    kinoManualProgress(target, item.file, watched, function () {
+                        Lampa.Noty.show(watched ? 'Отмечено просмотренным' : 'Позиция просмотра очищена');
+                    }, function () { Lampa.Noty.show('Отметка сохранена в Lampa. Seedpipe пока недоступен.'); });
                 }
                 Lampa.Controller.toggle(enabled);
                 if (choice.resumeRelease) confirmReleaseResume(ctx, item, mark, enabled);
@@ -1412,24 +1517,122 @@
         read();
     }
 
+    function warmPath(ctx, item) {
+        return '/api/v1/torrents/' + ctx.hash + '/files/' + item.file.index + '/prebuffer';
+    }
+
+    function kinoStartAt(ctx, item, resume, direct) {
+        var file = item.file, view = item.view;
+        var duration = Number(resume ? resume.duration : (file.duration_ms || file.resume_duration_ms || 0) / 1000 || view.duration);
+        var time = resume ? Number(resume.time) :
+            direct && direct.next ? 0 : file.kinoReset ? 0 :
+            (direct || file.kinoLocalPosition) ? kinoResumeStartMs(file) / 1000 : Number(view.time);
+        if (!resume && !direct && !file.kinoLocalPosition && !file.kinoReset) {
+            if (view.percent >= 95 || releaseResume(ctx, item)) return null;
+            if (!(time > 0)) time = 0;
+            if (Math.abs(time - (file.resume_in_progress ? kinoResumeStartMs(file) / 1000 : 0)) <= 5) return null;
+        }
+        if (!isFinite(time) || time < 0) return null;
+        if (duration > 0) time = Math.min(time, duration);
+        var bytes = Number(file.bytes);
+        return {ms: Math.round(time * 1000), bytes: bytes > 0 && duration > 0 ?
+            Math.min(bytes - 1, Math.max(0, Math.floor(bytes * time / duration))) : undefined};
+    }
+
+    function kinoWarmHandle(path, state, base, auth) {
+        return state && state.session_id !== undefined && state.session_id !== null && state.shared === false ?
+            {path: path + '/' + encodeURIComponent(String(state.session_id)), base: base, auth: auth} : null;
+    }
+
+    function cancelWarm(handle) {
+        if (handle && handle.base === server() && handle.auth === token()) api('DELETE', handle.path, undefined);
+    }
+
+    // A private session is owned by our own request. If all slots are busy,
+    // fail preparation rather than moving or cancelling another viewer's.
+    function kinoWarm(ctx, item, start, seconds, existing, done, failed) {
+        var path = warmPath(ctx, item), base = server(), auth = token();
+        function post(to, own, refused) {
+            var body = {seconds: seconds, start_ms: start.ms};
+            if (start.bytes !== undefined) body.start_bytes = start.bytes;
+            if (own) body.new_session = true;
+            postTimed(to, body, function (state) {
+                var handle = kinoWarmHandle(path, state, base, auth);
+                if (!handle) return failed({status: 503, detail: 'Нет свободной отдельной сессии предзагрузки'});
+                done(state, handle);
+            }, refused, 25000);
+        }
+        function open() { post(path, true, failed); }
+        if (existing && existing.base === base && existing.auth === auth && existing.path.indexOf(path + '/') === 0)
+            post(existing.path, false, function (problem) { if (problem.status === 404) open(); else failed(problem); });
+        else open();
+    }
+
+    // /play gets URLs without the shared buffer. Start a separate buffer only
+    // after the player position is known. A legacy server still gets byte fallback.
+    function kinoAskPlay(ctx, item, resume, direct, seconds, gone, done, failed) {
+        var start = kinoStartAt(ctx, item, resume, direct), source = String(ctx.link || '');
+        var originalGone = gone, base = server(), auth = token();
+        gone = function () { return originalGone() || base !== server() || auth !== token(); };
+        var body = {link: ctx.hash, file: item.file.index, prebuffer_seconds: 0, ttl_seconds: LINK_TTL};
+        if (start) { body.start_ms = start.ms; if (start.bytes !== undefined) body.start_bytes = start.bytes; }
+        if (ctx.temporary) {
+            body.temporary = true;
+            if (/^magnet:/i.test(source)) body.link = source;
+        }
+        function send() {
+            if (gone()) return;
+            postTimed('/api/v1/play', body, function (play) {
+                if (gone()) return;
+                if (!play || !play.url) return failed({status: 502, detail: 'Seedpipe не вернул адрес файла'});
+                play.kinoStartMs = start ? start.ms : kinoPlayResumeMs(play, item.file);
+                if (!seconds) return done(play);
+                play.kinoWarmStart = start || {ms: play.kinoStartMs, bytes: Number(play.start_bytes) || 0};
+                kinoWarm(ctx, item, play.kinoWarmStart, seconds, item.kinoWarm,
+                    function (state, handle) {
+                        if (gone()) { if (!item.kinoWarm || item.kinoWarm.path !== handle.path) cancelWarm(handle); return; }
+                        item.kinoWarm = handle;
+                        play.kinoWarm = handle;
+                        play.prebuffer = state;
+                        done(play);
+                    }, function (problem) {
+                        if (gone()) return;
+                        // Explicit playback may proceed without warming when all
+                        // private slots are occupied. Manual Prepare reports failure.
+                        if (ctx.starting && problem.status === 503) return done(play);
+                        failed(problem);
+                    });
+            }, failed, 90000);
+        }
+        if (!ctx.temporary || !/^https?:/i.test(source)) return send();
+        api('GET', '/api/v1/torrents/' + ctx.hash, undefined, send, function (problem) {
+            if (gone()) return;
+            if (problem.status !== 404) return send();
+            var add = addBody(source, ctx.movie);
+            add.temporary = true;
+            api('POST', '/api/v1/torrents', add, send, failed, 60000);
+        });
+    }
+
     function prepareItem(ctx, item) {
         if (ctx.cancelled || ctx.starting || item.preparation) return;
         stopAutoWarm(ctx);
-        var path = '/api/v1/torrents/' + ctx.hash + '/files/' + item.file.index + '/prebuffer';
-        var preparation = {};
-        var deadline = Date.now() + 30000;
+        var preparation = {}, deadline = Date.now() + 30000;
         item.preparation = preparation;
         item.prepareLabel.text(t('seedpipe_preparing'));
         var active = function () { return !ctx.cancelled && item.preparation === preparation; };
+        var failed = function (problem) {
+            if (!active()) return;
+            item.preparation = null;
+            item.prepareLabel.text('');
+            notify(problem);
+        };
         var show = function (state) {
             if (!active()) return;
             if (state.ready) {
                 item.prepareLabel.text(t('seedpipe_prepared'));
                 setTimeout(function () {
-                    if (active()) {
-                        item.preparation = null;
-                        item.prepareLabel.text('');
-                    }
+                    if (active()) { item.preparation = null; item.prepareLabel.text(''); }
                 }, 50000);
                 return;
             }
@@ -1438,32 +1641,27 @@
                 item.prepareLabel.text(t('seedpipe_prepare_waiting'));
                 return;
             }
-            var percent = Math.max(0, Math.min(100, Math.round(state.percent || 0)));
-            item.prepareLabel.text(t('seedpipe_preparing') + ' ' + percent + '%');
+            item.prepareLabel.text(t('seedpipe_preparing') + ' ' + Math.max(0, Math.min(100, Math.round(state.percent || 0))) + '%');
             setTimeout(function () {
-                if (active()) api('GET', path, undefined, show, failed, 5000);
+                if (active() && item.kinoWarm && item.kinoWarm.base === server() && item.kinoWarm.auth === token()) api('GET', item.kinoWarm.path, undefined, show, failed, 5000);
             }, 1000);
         };
-        var failed = function (problem) {
+        var ask = function () {
             if (!active()) return;
-            item.preparation = null;
-            item.prepareLabel.text('');
-            notify(problem);
+            kinoAskPlay(ctx, item, null, null, prebufferSeconds() || 'auto', function () { return !active(); }, function (play) {
+                deadline = Date.now() + 30000;
+                if (play.prebuffer) show(play.prebuffer);
+            }, failed);
         };
-        var offset = item.file.resume_in_progress ? item.file.resume_offset || 0 : 0;
-        api('POST', path, { start_bytes: offset, seconds: prebufferSeconds() || 'auto' }, show, failed);
-    }
-
-    /** Ask seedpipe for a signed URL, wait for the buffer, then hand it to Lampa's player. */
-    /** Stop the server warming a file the user no longer waits for. */
-    function cancelWarm(ctx, item) {
-        api('DELETE', '/api/v1/torrents/' + ctx.hash + '/files/' + item.file.index + '/prebuffer', undefined);
+        if (ctx.temporary) return ask();
+        api('GET', '/api/v1/torrents/' + ctx.hash, undefined, ask, failed);
     }
 
     function playItem(ctx, item, resume, direct) {
         if (ctx.cancelled) return;
         // One start at a time: a second OK while this one runs does nothing.
         if (ctx.starting) return;
+        if (manualProgress[item.view.hash]) return Lampa.Noty.show('Подождите, сохраняется отметка просмотра');
         stopAutoWarm(ctx);
         item.preparation = null;
         item.prepareLabel.text('');
@@ -1477,59 +1675,19 @@
             release();
             Lampa.Loading.stop();
         });
-        var body = { link: ctx.hash, file: item.file.index, prebuffer_seconds: prebufferSeconds(), ttl_seconds: LINK_TTL };
-        var source = String(ctx.link || '');
-        if (ctx.temporary) {
-            // Removed after a long stop at the file list: added again, still
-            // not kept, from the magnet with its trackers when there is one.
-            body.temporary = true;
-            if (/^magnet:/i.test(source)) body.link = source;
-        }
-        if (!resume && item.file.kinoLocalPosition && item.file.resume_in_progress && item.file.duration_ms > 0) {
-            resume = {time: item.file.resume_position_ms / 1000, duration: item.file.duration_ms / 1000};
-        }
-        if (resume && item.file.bytes > 0) {
-            body.start_bytes = Math.min(item.file.bytes - 1, Math.floor(item.file.bytes * resume.time / resume.duration));
-        }
         var failed = function (problem) {
             if (attempt.aborted) return;
             Lampa.Loading.stop();
             release();
             notify(problem);
         };
-        var send = function () {
-            api('POST', '/api/v1/play', body, function (play) {
-                if (attempt.aborted) {
-                    if (play && play.prebuffer) cancelWarm(ctx, item);
-                    return;
-                }
-                Lampa.Loading.stop();
-                if (ctx.cancelled) return release();
-                var start = function () {
-                    release();
-                    launch(ctx, item, play, resume, direct);
-                };
-                if (play.prebuffer && !play.prebuffer.ready) buffer(ctx, item, play, start, release);
-                else start();
-            }, failed, 90000);
-        };
-        // A .torrent URL is fetched again only when the temporary torrent
-        // was removed: its hash alone would lose the file's trackers.
-        if (ctx.temporary && /^https?:/i.test(source)) {
-            api('GET', '/api/v1/torrents/' + ctx.hash, undefined, function () {
-                if (!attempt.aborted) send();
-            }, function (problem) {
-                if (attempt.aborted) return;
-                if (problem.status !== 404) return send();
-                var add = addBody(source, ctx.movie);
-                add.temporary = true;
-                api('POST', '/api/v1/torrents', add, function () {
-                    if (!attempt.aborted) send();
-                }, failed, 60000);
-            });
-        } else {
-            send();
-        }
+        kinoAskPlay(ctx, item, resume, direct, prebufferSeconds(), function () { return attempt.aborted || ctx.cancelled; }, function (play) {
+            if (attempt.aborted || ctx.cancelled) { cancelWarm(play.kinoWarm); release(); return; }
+            Lampa.Loading.stop();
+            var start = function () { release(); launch(ctx, item, play, resume, direct); };
+            if (play.prebuffer && !play.prebuffer.ready) buffer(ctx, item, play, start, release);
+            else start();
+        }, failed);
     }
 
     function kinoBufferCard(movie) {
@@ -1580,7 +1738,9 @@
         var warned = false;
         var lastReady = -1;
         var lastChange = Date.now();
-        var path = '/api/v1/torrents/' + ctx.hash + '/files/' + item.file.index + '/prebuffer/' + play.prebuffer.session_id;
+        var path = play.kinoWarm && play.kinoWarm.path;
+        var reopened = false;
+        if (!path) return done();
         var stop = function () {
             stopped = true;
             clearTimeout(timer);
@@ -1594,7 +1754,7 @@
         };
         // Back on the buffer screen: the user gave up on this file.
         Lampa.Loading.start(function () {
-            if (!stopped) cancelWarm(ctx, item);
+            if (!stopped) cancelWarm(play.kinoWarm);
             stop();
         }, autoLabel(play.prebuffer), { media: { first_title: plainText(item.title), card: kinoBufferCard(ctx.movie) } });
         // Scope the sizing to this instance of the native preloader.
@@ -1626,7 +1786,7 @@
             });
         };
         var tick = function () {
-            if (stopped || ctx.cancelled) return stop();
+            if (stopped || ctx.cancelled || play.kinoWarm.base !== server() || play.kinoWarm.auth !== token()) { cancelWarm(play.kinoWarm); return stop(); }
             api('GET', '/api/v1/torrents/' + ctx.hash, undefined, function (torrent) {
                 if (torrent) peers = { active: torrent.peers || 0, known: torrent.known_peers || 0, seeders: torrent.connected_seeders || 0 };
             });
@@ -1640,6 +1800,17 @@
                 if (stopped) return;
                 // The session ended (the player took over, or it lapsed), or the
                 // server stays unreachable: just play. A passing error retries.
+                if (problem.status === 404 && !reopened) {
+                    reopened = true;
+                    return kinoWarm(ctx, item, play.kinoWarmStart, prebufferSeconds() || 'auto', null, function (state, handle) {
+                        if (stopped || ctx.cancelled) return cancelWarm(handle);
+                        item.kinoWarm = play.kinoWarm = handle;
+                        path = handle.path;
+                        show(state);
+                        if (state.ready) return finish();
+                        timer = setTimeout(tick, 1000);
+                    }, finish);
+                }
                 if (problem.status === 404 || Date.now() - lastChange > 30000) return finish();
                 timer = setTimeout(tick, 1000);
             }, 5000);
@@ -1669,17 +1840,17 @@
     function launch(ctx, item, play, resume, direct) {
         if (ctx.cancelled) return;
         var selectedTimeline = item.view;
-        if (direct || resume || releaseResume(ctx, item)) {
+        if (play.kinoStartMs !== undefined || direct || resume || releaseResume(ctx, item)) {
             // Lampa shares the movie timeline across releases. Use this file's
             // position unless the user confirmed carrying over the other one.
-            var time = direct ? (direct.next ? 0 : Number(item.file.kinoLocalPosition ? item.file.resume_position_ms : play.resume_position_ms || item.file.resume_position_ms || 0) / 1000) :
+            var time = play.kinoStartMs !== undefined ? play.kinoStartMs / 1000 : direct ? (direct.next ? 0 : kinoResumeStartMs(item.file) / 1000) :
                 resume ? resume.time : play.resume_position_ms / 1000 || 0;
             var duration = resume ? resume.duration : (item.file.duration_ms || item.file.resume_duration_ms || 0) / 1000;
             selectedTimeline = {};
             Object.keys(item.view).forEach(function (key) { selectedTimeline[key] = item.view[key]; });
             selectedTimeline.time = time;
-            selectedTimeline.duration = duration;
-            selectedTimeline.percent = duration ? Math.min(100, Math.round(time / duration * 100)) : 0;
+            selectedTimeline.duration = duration || item.view.duration || 0;
+            selectedTimeline.percent = selectedTimeline.duration ? Math.min(100, Math.round(time / selectedTimeline.duration * 100)) : 0;
         }
         var origin = originOf(play.url);
         // Root-relative when the server cannot tell its own origin (a proxy that names no host).
@@ -1977,7 +2148,7 @@
         })
             .sort(function (a, b) { return resumeTime(b) - resumeTime(a); })[0];
         if (resume) {
-            return {index: resume.index, ep: isTv(movie) && frameEpisode(ctx, {file: resume, ep: episodeOf(resume, true)}), ms: resume.resume_position_ms};
+            return {index: resume.index, ep: isTv(movie) && frameEpisode(ctx, {file: resume, ep: episodeOf(resume, true)}), ms: kinoResumeStartMs(resume)};
         }
         if (!isTv(movie)) return null;
         var rows = videos.map(function (f) { return {file: f, ep: frameEpisode(ctx, {file: f, ep: episodeOf(f, true)})}; })
@@ -2706,21 +2877,19 @@
                     if (root && root.find) root.find('.kinopult-shelf-progress').text('✓ Просмотрено');
                 }
                 if (cached) {
-                    cached.file.watched = cached.file.resume_finished = true;
-                    cached.file.resume_in_progress = false;
-                    cached.file.resume_at = Date.now();
-                    cached.local = true;
-                    kinoLocalMerge([cached]);
+                    var target = {base: server(), hash: entry.info_hash, file: Number(entry.file_index),
+                        torrent: cached.torrent, completionKey: kinoCompletionId(link, entry.info_hash, entry.file_index)};
                     mark();
+                    kinoManualProgress(target, cached.file, true, function () {
+                        Lampa.Noty.show('Отмечено просмотренным. Карточка исчезнет после обновления подборки.');
+                    }, function () { Lampa.Noty.show('Отмечено в Lampa. Seedpipe пока недоступен.'); });
+                    return;
                 }
                 api('PUT', '/api/v1/torrents/' + entry.info_hash + '/files/' + entry.file_index + '/watched', undefined,
                     function () {
-                        if (!cached && (!scope || kinoSameScope(scope, kinoLibraryScope(), false))) mark();
+                        if (!scope || kinoSameScope(scope, kinoLibraryScope(), false)) mark();
                         Lampa.Noty.show('Отмечено просмотренным. Карточка исчезнет после обновления подборки.');
-                    }, function(problem) {
-                        if (cached) Lampa.Noty.show('Отмечено в Lampa. Seedpipe пока недоступен.');
-                        else notify(problem);
-                    }, 2000);
+                    }, notify, 2000);
             }
         });
     }
@@ -2858,7 +3027,7 @@
                 var active = !!f.resume_in_progress && Number(f.resume_position_ms) > 0 &&
                     !kinoIsComplete(normalized, link, marks);
                 var completeKey = kinoCompletionId(link, hash, f.index);
-                var stamp = Math.max(kinoResumeStamp(normalized), Number(marks[completeKey]) || 0);
+                var stamp = Math.max(kinoFileStamp(f), Number(marks[completeKey]) || 0);
                 g.items.push({torrent: torrent, hash: hash, movie: movie, link: link, file: f,
                     ep: ep, rank: rank, watched: seen, active: active, stamp: stamp});
             });

@@ -22,7 +22,7 @@ Base64 — не шифрование. Хостинг JS может получи�
 Если приемлема описанная особенность Lampa, используйте постоянную HTTPS-ссылку обновлений:
 https://andrei-s96s.github.io/kinopult/kinopult.js
 
-Чтобы версия оставалась неизменной, используйте [закреплённую beta 3](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.3/kinopult.js).
+Чтобы версия оставалась неизменной, используйте [закреплённую beta 4](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/kinopult.js).
 
 Это только загрузка JS, а не хранение/проксирование видео. Позиции просмотра и токен отправляются в выбранный вами Seedpipe, не в хостинг КиноПульта.
 
@@ -30,24 +30,24 @@ https://andrei-s96s.github.io/kinopult/kinopult.js
 
 ### 1. Подготовить файлы (Mac, Linux и NAS с Python 3)
 
-Закреплённый архив beta 3 содержит JS, LICENSE, NOTICE и сторонние уведомления. Команды ниже создадут новую отдельную папку, проверят SHA-256 архива и скрипта и распакуют только эти четыре файла. Если ошибка контрольной суммы — не продолжайте.
+Закреплённый архив beta 4 содержит JS, LICENSE, NOTICE и сторонние уведомления. Команды ниже создадут новую отдельную папку, проверят SHA-256 архива и скрипта и распакуют только эти четыре файла. Если ошибка контрольной суммы — не продолжайте.
 
 ```bash
 (
   set -e
-  folder="$(mktemp -d "$HOME/kinopult-beta3.XXXXXX")"
+  folder="$(mktemp -d "$HOME/kinopult-beta4.XXXXXX")"
   cd "$folder"
   curl -fL -o kinopult.zip \
-    'https://andrei-s96s.github.io/kinopult/v0.1.0-beta.3/kinopult-0.1.0-beta.3.zip'
+    'https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/kinopult-0.1.0-beta.4.zip'
   python3 - <<'PY'
 from pathlib import Path
 import hashlib, zipfile
 def check(data, expected):
     if hashlib.sha256(data).hexdigest() != expected:
         raise SystemExit("SHA-256 mismatch")
-check(Path("kinopult.zip").read_bytes(), "d1fd81c00b06bb3f20e544b1b2d3286c6e89f7c61a0e891f6e83b2bc77d75aec")
+check(Path("kinopult.zip").read_bytes(), "cc4bca097dc07b21193d1d7d25e23517cfd81090daaf7445d87f08c89ac6fcfb")
 with zipfile.ZipFile("kinopult.zip") as archive:
-    check(archive.read("kinopult.js"), "2ca656ffbcd6f37622f4b9cf5cec505e804c3cdbc2e1a2ef5fb6541e981a376a")
+    check(archive.read("kinopult.js"), "cd8b6f0825f52460fa0d0a95d6ebb92417dfded1c13a04dccc2a42df9fa1ea6c")
     public = Path("public")
     public.mkdir()
     for name in ("kinopult.js", "LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt"):
@@ -58,7 +58,7 @@ PY
 )
 ```
 
-Контрольные суммы также доступны в [SHA256SUMS версии beta 3](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.3/SHA256SUMS). Скачивание архива вручную не использует механизм Lampa addPluginParams.
+Контрольные суммы также доступны в [SHA256SUMS версии beta 4](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/SHA256SUMS). Скачивание архива вручную не использует механизм Lampa addPluginParams.
 
 ### 2. Запустить локальную раздачу JS
 
@@ -73,14 +73,14 @@ python3 -m http.server 7374 --bind 192.168.1.50 --directory /path/to/public
 ### Windows (PowerShell, при установленном Python 3)
 
 ```powershell
-$dir = Join-Path $env:USERPROFILE ("kinopult-beta3-" + [guid]::NewGuid())
+$dir = Join-Path $env:USERPROFILE ("kinopult-beta4-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $dir | Out-Null
 $zip = Join-Path $dir 'kinopult.zip'
-Invoke-WebRequest 'https://andrei-s96s.github.io/kinopult/v0.1.0-beta.3/kinopult-0.1.0-beta.3.zip' -OutFile $zip
-if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne 'd1fd81c00b06bb3f20e544b1b2d3286c6e89f7c61a0e891f6e83b2bc77d75aec') { throw 'SHA-256 mismatch' }
+Invoke-WebRequest 'https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/kinopult-0.1.0-beta.4.zip' -OutFile $zip
+if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne 'cc4bca097dc07b21193d1d7d25e23517cfd81090daaf7445d87f08c89ac6fcfb') { throw 'SHA-256 mismatch' }
 Expand-Archive $zip -DestinationPath (Join-Path $dir 'unpacked')
 $src = Join-Path $dir 'unpacked'
-if ((Get-FileHash (Join-Path $src 'kinopult.js') -Algorithm SHA256).Hash.ToLower() -ne '2ca656ffbcd6f37622f4b9cf5cec505e804c3cdbc2e1a2ef5fb6541e981a376a') { throw 'JS SHA-256 mismatch' }
+if ((Get-FileHash (Join-Path $src 'kinopult.js') -Algorithm SHA256).Hash.ToLower() -ne 'cd8b6f0825f52460fa0d0a95d6ebb92417dfded1c13a04dccc2a42df9fa1ea6c') { throw 'JS SHA-256 mismatch' }
 $public = Join-Path $dir 'public'
 New-Item -ItemType Directory $public | Out-Null
 foreach ($name in @('kinopult.js','LICENSE','NOTICE','THIRD-PARTY-LICENSES.txt')) {
@@ -97,7 +97,7 @@ py -3 -m http.server 7374 --bind 192.168.1.50 --directory $public
 1. Проверьте с другого устройства своей LAN, что открывается http://192.168.1.50:7374/kinopult.js (подставьте настоящий IPv4).
 2. Завершите просмотр. Отключите оригинальное расширение Seedpipe и ранее установленный внешний КиноПульт.
 3. Настройки Lampa → Расширения → Добавить плагин:
-   `http://192.168.1.50:7374/kinopult.js?v=0.1.0-beta.3`
+   `http://192.168.1.50:7374/kinopult.js?v=0.1.0-beta.4`
 4. Перезапустите Lampa; укажите **отдельный** адрес API Seedpipe (например, http://192.168.1.50:7373) и собственный токен. Проверьте соединение.
 5. Если ТВ или веб-версия блокирует HTTP, не выключайте защиту браузера. Используйте поддерживаемую локальную установку Lampa или настроенный доверенный HTTPS с сертификатом для локального адреса. Нельзя гарантировать работу любого WebView. При HTTPS по домену параметризация Lampa может вернуться.
 
@@ -112,6 +112,6 @@ py -3 -m http.server 7374 --bind 192.168.1.50 --directory $public
 
 In the [examined Lampa loader](https://github.com/yumata/lampa-source/blob/b0d346324d3a87f4669136a2df98d64608f52be5/src/core/plugins.js#L141-L162), non-IPv4 plugin URLs may be augmented with the signed-in CUB account email (Base64, not encryption), logged, origin and reset parameters **before** the script executes. The external hosting service may receive them. KinoPult does not use them or intentionally send analytics/history to its developer. Different Lampa builds can behave differently.
 
-For a privacy-conscious installation, download the ZIP from [the pinned beta 3 package](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.3/kinopult-0.1.0-beta.3.zip), verify the archive and script against [SHA256SUMS](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.3/SHA256SUMS), and place **only** kinopult.js, LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt in a dedicated static web root. For a short LAN-only test, run Python 3 with `python3 -m http.server 7374 --bind 192.168.1.50 --directory /path/to/public` (substitute your actual private IPv4 and directory). Windows PowerShell instructions are above. Restrict access to your trusted LAN; use an appropriate production static server for ongoing hosting. Never serve config files, logs, tokens or your home directory.
+For a privacy-conscious installation, download the ZIP from [the pinned beta 4 package](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/kinopult-0.1.0-beta.4.zip), verify the archive and script against [SHA256SUMS](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/SHA256SUMS), and place **only** kinopult.js, LICENSE, NOTICE and THIRD-PARTY-LICENSES.txt in a dedicated static web root. For a short LAN-only test, run Python 3 with `python3 -m http.server 7374 --bind 192.168.1.50 --directory /path/to/public` (substitute your actual private IPv4 and directory). Windows PowerShell instructions are above. Restrict access to your trusted LAN; use an appropriate production static server for ongoing hosting. Never serve config files, logs, tokens or your home directory.
 
-Disable the original Seedpipe plugin and the previous remote KinoPult entry after playback ends, add `http://192.168.1.50:7374/kinopult.js?v=0.1.0-beta.3` to Lampa, restart, and select your own Seedpipe API origin and management token in KinoPult settings. Do not bypass browser mixed-content or local-network protections. Self-hosting the script avoids the external file request from Lampa; it does not make other Lampa/Seedpipe traffic anonymous. Update manually by checking new version hashes and changing the versioned URL.
+Disable the original Seedpipe plugin and the previous remote KinoPult entry after playback ends, add `http://192.168.1.50:7374/kinopult.js?v=0.1.0-beta.4` to Lampa, restart, and select your own Seedpipe API origin and management token in KinoPult settings. Do not bypass browser mixed-content or local-network protections. Self-hosting the script avoids the external file request from Lampa; it does not make other Lampa/Seedpipe traffic anonymous. Update manually by checking new version hashes and changing the versioned URL.

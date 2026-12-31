@@ -3,7 +3,7 @@ const memory=new Map(), requests=[], callbacks={}, noty=[], ajax=[];
 const window={appready:false,location:{protocol:'https:',host:'lampa.example',pathname:'/',href:'https://lampa.example/'},localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)}};
 const Lampa={Storage:{get:(k,d)=>d,field:()=> 'tmdb',set:()=>{}},Listener:{follow(){}},Maker:{module(){return{only(){return {}}}}},Account:{Permit:{child:false}},Activity:{active:()=>({component:'main'})},Controller:{enabled:()=>({name:'content'}),toggle(){}},Select:{show:o=>{callbacks.menu=o}},Noty:{show:t=>noty.push(t)}};
 let s=fs.readFileSync(require('path').join(__dirname,'../src/kinopult.js'),'utf8');
-s=s.replace(/\}\)\(\);\s*$/, 'window.test={kinoLocalRead,kinoLocalMerge,kinoLocalSnapshot,kinoLocalHistory,kinoLocalOverlay,kinoRecordPosition,kinoImportResume,kinoImportFiles,kinoLocalFileFor,addKinoStyle,addKinoCard,kinoCompletionId,kinoCompletionMarks,kinoSaveComplete,kinoResumeStamp,kinoIsComplete,kinoShelfCards,kinoBufferCard,kinoFinishPlayback,sendResume,kinoShelfMark,tracked,pending,resumeBusy,sealedPlayback,quickChoice,cardLink,kinoBufferPosterSources,nameSelf,kinoCinemaRows,kinoPauseEligible,kinoPauseInit,kinoDecorateExtensions,kinoLocalExtensionUrl,kinoNormalizeServer,server,token,kinoTokenChanged,kinoServerChanged,rawApi:api,init,kinoCleanEpisodeTitle,kinoPauseTimerInit,kinoCurrentPause,kinoBaseSnapshot,kinoCinemaQueue,kinoCinemaLoad,kinoInvalidateLibrary,setBinding:function(v,d){kinoPauseMediaBinding={video:v,hash:d.torrent_hash,file:Number(d.seedpipe_file_index)}},addKinoCinemaRows,KinoHistoryPage,addKinoHistoryMenu,setShelf:function(){kinoShelfAdded=true}};api=function(method,path,body,ok,fail){requests.push({method,path,body,ok,fail})};})();');
+s=s.replace(/\}\)\(\);\s*$/, 'window.test={kinoResumeStartMs,kinoPlayResumeMs,kinoFileStamp,kinoManualProgress,kinoStartAt,kinoAskPlay,kinoWarm,cancelWarm,postTimed,seedTimeline,kinoLocalRead,kinoLocalMerge,kinoLocalSnapshot,kinoLocalHistory,kinoLocalOverlay,kinoRecordPosition,kinoImportResume,kinoImportFiles,kinoLocalFileFor,addKinoStyle,addKinoCard,kinoCompletionId,kinoCompletionMarks,kinoSaveComplete,kinoResumeStamp,kinoIsComplete,kinoShelfCards,kinoBufferCard,kinoFinishPlayback,sendResume,kinoShelfMark,tracked,pending,resumeBusy,sealedPlayback,quickChoice,cardLink,kinoBufferPosterSources,nameSelf,kinoCinemaRows,kinoPauseEligible,kinoPauseInit,kinoDecorateExtensions,kinoLocalExtensionUrl,kinoNormalizeServer,server,token,kinoTokenChanged,kinoServerChanged,rawApi:api,init,kinoCleanEpisodeTitle,kinoPauseTimerInit,kinoCurrentPause,kinoBaseSnapshot,kinoCinemaQueue,kinoCinemaLoad,kinoInvalidateLibrary,setBinding:function(v,d){kinoPauseMediaBinding={video:v,hash:d.torrent_hash,file:Number(d.seedpipe_file_index)}},addKinoCinemaRows,KinoHistoryPage,addKinoHistoryMenu,setShelf:function(){kinoShelfAdded=true}};api=function(method,path,body,ok,fail){requests.push({method,path,body,ok,fail})};})();');
 const context={window,document:{currentScript:null},Lampa,requests,console,Date,URL,$:{ajax:o=>{ajax.push(o);return{}}},setTimeout,clearTimeout,setInterval,clearInterval};vm.runInNewContext(s,context);
 const t=window.test, h='a'.repeat(40), h2='b'.repeat(40), h3='c'.repeat(40), now=Date.now(), time=Math.floor(now/1000)-20;
 const link={source:'tmdb',media:'movie',id:'123'};
@@ -137,5 +137,88 @@ test('bounded local storage and malformed cache fail safely',()=>{
     assert(memory.get('kinopult_local_library_v1').length<500000);
     memory.set('kinopult_local_library_v1','not-json');
     assert.equal(t.kinoLocalRead().length,0);
+});
+
+test('estimated file time rewinds once and modern /play time is already adjusted',()=>{
+    let file={resume_position_ms:30000,resume_estimated:true};
+    assert.equal(t.kinoResumeStartMs(file),20000);
+    assert.equal(t.kinoPlayResumeMs({resume_position_ms:20000},file),20000);
+    assert.equal(t.kinoPlayResumeMs({resume_position_ms:30000},file),20000);
+    assert.equal(t.kinoPlayResumeMs({}, {resume_position_ms:8000,resume_estimated:true}),0);
+    assert.equal(t.kinoResumeStartMs({resume_position_ms:30000,resume_estimated:false}),30000);
+});
+test('exact local selected start and zero explicit reset include valid byte estimate',()=>{
+    let ctx={hash:h,movie:{}},item={file:{bytes:1000000,duration_ms:100000,resume_position_ms:50000,resume_in_progress:true,kinoLocalPosition:true},view:{time:50,percent:50}};
+    assert.equal(t.kinoStartAt(ctx,item,null,null).ms,50000);
+    assert.equal(t.kinoStartAt(ctx,item,null,null).bytes,500000);
+    assert.equal(t.kinoStartAt(ctx,item,null,{next:true}).ms,0);
+    assert.equal(t.kinoStartAt(ctx,{...item,file:{...item.file,kinoReset:true}},null,null).ms,0);
+});
+test('legacy timed POST fallback strips only time and retries exactly once',()=>{
+    let result=null,failures=0,body={start_ms:10000,start_bytes:12,seconds:5,new_session:true};
+    t.postTimed('/warm',body,x=>result=x,()=>failures++);
+    let req=requests.shift();assert.equal(req.body.start_ms,10000);
+    req.fail({status:400});req=requests.shift();
+    assert.equal(req.body.start_ms,undefined);assert.equal(req.body.start_bytes,12);assert(req.body.new_session);
+    assert.equal(body.start_ms,10000);
+    req.ok({ready:true});assert(result.ready);assert.equal(failures,0);
+    t.postTimed('/warm',body,()=>{},()=>failures++);
+    requests.shift().fail({status:400});requests.shift().fail({status:400});
+    assert.equal(failures,1);assert.equal(requests.length,0);
+});
+test('two viewers warm separate sessions; cancel only own exact handle',()=>{
+    let ctx={hash:h},item={file:{index:5}},start={ms:15000,bytes:120},a,b;
+    t.kinoWarm(ctx,item,start,8,null,(_,handle)=>a=handle,()=>assert.fail());
+    t.kinoWarm(ctx,item,start,8,null,(_,handle)=>b=handle,()=>assert.fail());
+    let req1=requests.shift(),req2=requests.shift();
+    assert(req1.body.new_session&&req2.body.new_session);assert.equal(req1.body.start_ms,15000);
+    req1.ok({session_id:'session-a',shared:false});
+    req2.ok({session_id:'session-b',shared:false});
+    assert(a.path.endsWith('/session-a')&&b.path.endsWith('/session-b'));
+    t.cancelWarm(a);assert.equal(requests.shift().path,a.path);
+    assert.equal(requests.length,0);
+    t.kinoWarm(ctx,item,start,8,b,()=>{},()=>assert.fail());
+    let reused=requests.shift();assert.equal(reused.path,b.path);assert(!reused.body.new_session);
+    reused.fail({status:404});let reopened=requests.shift();
+    assert(reopened.body.new_session&&reopened.path.endsWith('/prebuffer'));
+    reopened.ok({session_id:'session-c',shared:false});
+});
+test('shared warm response is rejected and never cancelled',()=>{
+    let error;t.kinoWarm({hash:h},{file:{index:5}},{ms:0,bytes:0},8,null,()=>assert.fail(),x=>error=x);
+    requests.shift().ok({session_id:'shared',shared:true});assert.equal(error.status,503);
+    assert.equal(requests.length,0);
+});
+test('new playback requests URL without shared prebuffer then warms precise local time',()=>{
+    let ctx={hash:h,movie:{}},item={file:{index:2,bytes:1000,duration_ms:100000,resume_position_ms:40000,resume_in_progress:true,kinoLocalPosition:true},view:{time:40,percent:40}};
+    let play;t.kinoAskPlay(ctx,item,null,{index:2},8,()=>false,x=>play=x,()=>assert.fail());
+    let req=requests.shift();assert.equal(req.path,'/api/v1/play');assert.equal(req.body.prebuffer_seconds,0);
+    assert.equal(req.body.start_ms,40000);req.ok({url:'http://seed.example/s',resume_position_ms:10000,start_bytes:100});
+    let warm=requests.shift();assert(warm.body.new_session);assert.equal(warm.body.start_ms,40000);
+    warm.ok({session_id:'play-private',shared:false,ready:true});
+    assert.equal(play.kinoStartMs,40000);assert(play.kinoWarm.path.endsWith('/play-private'));
+});
+test('watched_at after cleared resume wins and stale remote progress cannot resurrect reset',()=>{
+    memory.clear();const base=t.server(),tor=torrent(h,'702'),file={index:3,path:['movie.mkv'],duration_ms:100000,resume_at:now-9000,resume_position_ms:35000,resume_in_progress:true};
+    t.kinoImportFiles(tor,[file]);
+    t.kinoImportFiles(tor,[{index:3,path:file.path,watched:true,watched_at:now-2000}]);
+    assert(t.kinoLocalRead()[0].file.watched);
+    let key=t.kinoCompletionId(null,h,3),target={base,hash:h,file:3,completionKey:key,torrent:tor,path:file.path};
+    t.kinoSaveComplete(key,now-1000);
+    t.tracked.reset=target;t.pending.reset={target,time:45,duration:100,stamp:now-1000,localConfirmed:true};
+    t.sendResume('reset');assert.equal(requests.length,1);const inFlight=requests.shift();
+    t.pending.reset={target,time:46,duration:100,stamp:now-500,localConfirmed:true};
+    t.kinoManualProgress(target,file,false,()=>{},()=>{});
+    assert(!t.pending.reset);assert(!t.kinoCompletionMarks()[key]);assert(t.kinoLocalRead()[0].file.kinoReset);
+    assert.equal(requests.length,0);
+    inFlight.ok();
+    let del=requests.shift();assert.equal(del.method,'DELETE');assert(del.path.endsWith('/resume'));del.fail({status:0});
+    assert.equal(requests.length,0);
+    t.kinoImportFiles(tor,[file]);assert(t.kinoLocalRead()[0].file.kinoReset);
+    let snapshot=t.kinoLocalSnapshot({torrents:[tor],resume:[{info_hash:h,file_index:3,resume_at:now-9000,resume_position_ms:35000,path:file.path}]});
+    assert.equal(snapshot.resume.length,0);
+    assert.equal(t.kinoLocalSnapshot(null).resume.length,0);assert.equal(t.kinoLocalHistory().length,0);
+    let fresh={...file,resume_at:Date.now()+10000,resume_position_ms:12000};
+    t.kinoImportFiles(tor,[fresh]);assert.equal(t.kinoLocalRead()[0].file.resume_position_ms,12000);
+    assert(!t.kinoLocalRead()[0].file.kinoReset);
 });
 console.log('PASS',passed,'tests; no real network or player actions');

@@ -1,15 +1,15 @@
 # Compatibility and test status
 
-Current beta 0.1.0-beta.3. **A successful unit test is not a certification of a TV model.**
+Current beta 0.1.0-beta.4. **A successful unit test is not a certification of a TV model.**
 
 | Check | Result |
 | --- | --- |
-| Node syntax and simulated Lampa/API behavior | 39 automated tests passed for beta 3, including offline restart, saved progress, history, merge and isolation |
+| Node syntax and simulated Lampa/API behavior | 46 automated tests passed for beta 4, including timed 400 fallback, separate viewers and offline watch/reset reconciliation |
 | Explicit server origin and credential isolation | Synthetic tests passed |
 | Read-only connection to Seedpipe 1.4.0 | Authenticated list, resume, file metadata and stream status checked against an owned local server |
 | Pause layout | Browser render at multiple viewport sizes; fictional demo artwork |
-| Android TV / LG webOS / Samsung Tizen | Physical verification of beta 3 still required |
-| Newer Seedpipe versions / account-free two-digit connection | Not yet physically verified; beta uses manual management token |
+| Android TV / LG webOS / Samsung Tizen | Physical verification of beta 4 still required |
+| Newer Seedpipe versions / account-free two-digit connection | 1.10.1 request and response contracts checked against upstream OpenAPI and exercised with synthetic API answers; real playback on the supported TVs still needs verification. Manual management token remains supported; no two-digit pairing |
 | External players | Playback via existing integration; pause saver and exact end hooks require supported HTML player |
 
 ## Device test checklist

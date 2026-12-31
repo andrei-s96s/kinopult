@@ -161,7 +161,7 @@ seedpipe service status
 1. Отключите штатное расширение Seedpipe (если установлено). TorrServer можно оставить для обычных кнопок Lampa.
 2. Настройки → Расширения → Добавить плагин:
    https://andrei-s96s.github.io/kinopult/kinopult.js
-   Для установки конкретной beta 3 используйте [версионную ссылку](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.3/kinopult.js).
+   Для установки конкретной beta 4 используйте [версионную ссылку](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.4/kinopult.js).
    Если важна приватность, вместо внешнего URL используйте [локальный JS по IPv4](self-hosting.md): Lampa может добавлять email в URL стороннего файла ещё до запуска плагина.
 3. Полностью перезапустите Lampa. Настройки → **КиноПульт · Seedpipe**.
 4. Введите адрес своего сервера и полный management token (не одноразовый код). Нажмите **Проверить подключение**.
