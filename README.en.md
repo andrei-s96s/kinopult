@@ -2,6 +2,8 @@
 
 **0.1.0 beta 4** — an independent, TV-first extension for your own Seedpipe server.
 
+Recommended server: **[Seedpipe 1.10.1](https://github.com/lieranderl/seedpipe/releases/tag/v1.10.1)**. Older API compatibility is preserved where supported by a fallback. Physical TV validation is ongoing.
+
 [Русский README](README.md) · [Install page](https://andrei-s96s.github.io/kinopult/)
 
 ![Pause screensaver demo with synthetic data](docs/assets/pause-preview.png)
@@ -10,7 +12,7 @@
 
 TorrServer is a mature streaming server and can remain installed for regular Lampa playback. KinoPult builds on Seedpipe’s per-file resume and watched state, adaptive prebuffer, diagnostics, token-authenticated API and expiring playback links. Its API is not interchangeable with TorrServer’s. This is a feature and integration choice, not a claim of universal speed superiority.
 
-[Seedpipe setup and configuration (Russian)](docs/seedpipe-setup.ru.md) · [Official English installation guide](https://github.com/lieranderl/seedpipe/blob/v1.4.0/docs/install.md) · [Configuration and lifecycle](https://github.com/lieranderl/seedpipe/blob/v1.4.0/docs/guide.md#configuration-and-lifecycle).
+[Seedpipe setup and configuration (Russian)](docs/seedpipe-setup.ru.md) · [Official English installation guide](https://github.com/lieranderl/seedpipe/blob/v1.10.1/docs/install.md) · [Configuration and lifecycle](https://github.com/lieranderl/seedpipe/blob/v1.10.1/docs/guide.md#configuration-and-lifecycle).
 
 ## Install
 
@@ -25,7 +27,7 @@ TorrServer is a mature streaming server and can remain installed for regular Lam
 4. Restart Lampa. Open **KinoPult · Seedpipe** settings, enter your own server origin and its management token, then test the connection. For Seedpipe on the same device use http://127.0.0.1:7373; on a separate LAN server use its actual address.
 5. Select Seedpipe on a media card. Regular Lampa playback remains available.
 
-The token is not the short pairing code. This beta uses the management token rather than the two-digit pairing flow. See the [upstream Lampa guide](https://github.com/lieranderl/seedpipe/blob/main/docs/lampa.md) for networking, local API access and platform-specific setup. Enable LAN control only on a trusted network. Use HTTPS for remote access; the extension never requires Internet port forwarding.
+The token is not the short pairing code. This beta uses the management token rather than the two-digit pairing flow. See the [upstream Lampa guide](https://github.com/lieranderl/seedpipe/blob/v1.10.1/docs/lampa.md) for networking, local API access and platform-specific setup. Enable LAN control only on a trusted network. Use authenticated HTTPS/VPN for remote access; the extension never requires forwarding the management port (usually 7373). A separate fixed BitTorrent TCP/UDP peer port may optionally be forwarded; do not share it between two media servers.
 
 ## Features
 
@@ -44,7 +46,7 @@ GitHub Pages distributes only static plugin code. Your Seedpipe server remains u
 
 Browser local-network access and CORS rules still apply. The script's hosting origin is not the page origin. Trusted LAN, supported TV wrapper or authenticated HTTPS is required. Do not weaken browser protections to install this beta.
 
-The integration originated with Seedpipe 1.4.0 and modern Lampa 3.x on a personal Mac/TV setup. This portable release is tested in a simulated Lampa/API environment, not on every physical Android TV, webOS or Tizen device. Newer Seedpipe API versions and external players need real-device testing. UI is currently Russian. Unsupported optional TV features fall back where possible.
+The integration originated with Seedpipe 1.4.0 and Lampa 3.x. Seedpipe 1.10.1's read-only library, resume and file APIs were verified after a real macOS server upgrade. Beta 4's timed/private prebuffer and local history behavior is covered by automated tests, not physical playback certification. Older versions use compatible fallbacks; not every intermediate server version or external player has been physically tested. UI is currently Russian. Unsupported optional TV features fall back where possible.
 
 Beta 4 stores up to 300 recent progress/history records in local Lampa storage per device and configured server. Connect to Seedpipe once and open History to import available previous records. Playback and discovery of the next episode still need Seedpipe. No CUB cross-device synchronization is provided. Clearing application data clears the local copy.
 
@@ -64,4 +66,4 @@ Tests use synthetic data, no live server, no media access and no real credential
 
 ## License
 
-Independent modified integration from [Seedpipe v1.4.0](https://github.com/lieranderl/seedpipe/tree/v1.4.0), integrations/lampa/seedpipe.js. Copyright 2026 The seedpipe authors and KinoPult contributors. Apache-2.0: see [LICENSE](LICENSE), [NOTICE](NOTICE), and upstream release [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt). Not an official or endorsed release of Seedpipe or Lampa. Contains no media, torrent index, credentials or public server. Use only material you are entitled to access.
+Independent modified integration from [Seedpipe v1.4.0](https://github.com/lieranderl/seedpipe/tree/v1.4.0), integrations/lampa/seedpipe.js, with API/behavior adaptations for [Seedpipe v1.10.1](https://github.com/lieranderl/seedpipe/blob/v1.10.1/integrations/lampa/seedpipe.js). Copyright 2026 The seedpipe authors and KinoPult contributors. Apache-2.0: see [LICENSE](LICENSE), [NOTICE](NOTICE), and upstream release [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt). Not an official or endorsed release of Seedpipe or Lampa. Contains no media, torrent index, credentials or public server. Use only material you are entitled to access.

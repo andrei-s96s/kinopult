@@ -10,6 +10,7 @@ flowchart LR
     L -->|"local authenticated API"| S["User-operated Seedpipe"]
     S -->|"signed playback URL"| L
     L -->|"resume / watched"| S
+    L <--> D["Device-local bounded\nhistory / positions"]
     S -->|"video over user-controlled network"| P["Native or external player"]
 ~~~
 
@@ -19,7 +20,8 @@ flowchart LR
 - **Library summaries:** one coalesced, short-lived cache of torrents and resume metadata. The Next row requests only series file lists; movie file history is loaded when a user opens it. Maximum three concurrent metadata requests, a bounded queue and deadlines. Cache invalidated after acknowledged progress/watched changes.
 - **Device-local library:** up to 300 validated progress/history records in localStorage, scoped to the configured server and hidden in child mode. Save exact local playback positions independently of Seedpipe ACK; merge newer observed positions, never replay an old durable queue to another client. Retain only catalog/display metadata and file identity, with no auth or stream URLs. Offline history and Continue work after import; next episode discovery and playback require the server.
 - **Resume:** serialize an exact final position behind any pending save, isolate file identities and suppress a stale film release only after completion. A newer resume remains eligible.
-- **Playback:** calls the configured Seedpipe API, which provides a signed stream link. No public content index or proxy is shipped.
+- **Playback:** calls the configured Seedpipe API, which provides a signed stream link. On 1.8+ the timed prebuffer sends start_ms; the older byte estimate is a fallback. On supported servers a private prebuffer session is scoped to its own file and session ID. Cancellation must never delete another viewer’s session. Estimated server positions are adjusted once, without altering exact local positions.
+- **History reset:** explicit read/watched/reset actions serialize against outstanding updates; local reset markers suppress stale server progress after offline use without replaying a destructive old action on reconnection. No public content index or proxy is shipped.
 - **Screensaver:** scoped to the verified, paused local HTML video. Native Lampa idle behavior and keyboard dismissal remain in charge. No forced pauses or autoplay.
 - **Optional features:** content rows, history grid and custom screensaver depend on Lampa capabilities; unavailable components should degrade to the basic integration or native behavior.
 
