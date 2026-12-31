@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-beta.5
+
+- Explicit Seedpipe access/claim pairing from settings: match the two-digit code, approve on the server, validate the management token at the selected origin before saving.
+- No automatic access requests, redirects, cookie credentials or silent HTTP downgrade; manual token fallback on older clients/servers.
+- Cancel polling on exit, programmatic modal closure, modal overlay, expiry, address or credential change; retain the prior token when denied or verification fails.
+- 59 automated tests, including pairing transport, consent, scope, expiry and cancellation. No real network or physical device actions.
+
 ## 0.1.0-beta.4
 
 - Start warming at the actual playback time on Seedpipe 1.8+, falling back to the byte estimate for older versions.
