@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/andrei-s96s/kinopult/actions/workflows/ci.yml/badge.svg)](https://github.com/andrei-s96s/kinopult/actions/workflows/ci.yml) · [Apache-2.0](LICENSE) · [Релизы](https://github.com/andrei-s96s/kinopult/releases)
 
-**0.1.0 beta 1** · независимое расширение для домашнего Seedpipe
+**0.1.0 beta 2** · независимое расширение для домашнего Seedpipe
 
 КиноПульт улучшает управление просмотром на телевизоре: сохранение позиции, переход к следующей серии, история, аккуратная предзагрузка и заставка при паузе. Он не является самостоятельным медиасервером, поисковиком или источником контента.
 
@@ -71,7 +71,8 @@ TorrServer остаётся хорошим самостоятельным мед
 
 ## Каналы обновлений
 
-- **Постоянный адрес**: [https://andrei-s96s.github.io/kinopult/kinopult.js](https://andrei-s96s.github.io/kinopult/kinopult.js) — текущая публично выпущенная версия. При публикации нового релиза обновляется файл, а ссылка остаётся прежней. Сейчас это beta 1.
+- **Постоянный адрес**: [https://andrei-s96s.github.io/kinopult/kinopult.js](https://andrei-s96s.github.io/kinopult/kinopult.js) — текущая публично выпущенная версия. При публикации нового релиза обновляется файл, а ссылка остаётся прежней. Сейчас это beta 2.
+- **Закреплённая beta 2**: [JS](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.2/kinopult.js) · [ZIP для локальной установки](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.2/kinopult-0.1.0-beta.2.zip) · [SHA256SUMS](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.2/SHA256SUMS).
 - **Закреплённая beta 1 для отката**: [https://andrei-s96s.github.io/kinopult/v0.1.0-beta.1/kinopult.js](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.1/kinopult.js) — конкретная версия для повторяемой установки и отката; файл не перезаписывается при следующих релизах.
 - **Beta-канал**: /beta/kinopult.js — отдельный адрес для beta-сборок; сейчас совпадает с основным каналом.
 

@@ -1,6 +1,6 @@
 # KinoPult for Lampa
 
-**0.1.0 beta 1** — an independent, TV-first extension for your own Seedpipe server.
+**0.1.0 beta 2** — an independent, TV-first extension for your own Seedpipe server.
 
 [Русский README](README.md) · [Install page](https://andrei-s96s.github.io/kinopult/)
 
@@ -46,7 +46,7 @@ Browser local-network access and CORS rules still apply. The script's hosting or
 
 The integration originated with Seedpipe 1.4.0 and modern Lampa 3.x on a personal Mac/TV setup. This portable release is tested in a simulated Lampa/API environment, not on every physical Android TV, webOS or Tizen device. Newer Seedpipe API versions and external players need real-device testing. UI is currently Russian. Unsupported optional TV features fall back where possible.
 
-The permanent URL https://andrei-s96s.github.io/kinopult/kinopult.js serves the current public release and stays the same across updates. Fully restart Lampa after a new release; caching may delay the download. The fixed version URL remains available for rollback and predictable upgrades. Do not install both URLs at once. The separate /beta/kinopult.js channel currently serves the same beta. There is no stable release yet.
+The permanent URL https://andrei-s96s.github.io/kinopult/kinopult.js serves the current public release and stays the same across updates. Fully restart Lampa after a new release; caching may delay the download. The current [fixed beta 2 build](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.2/kinopult.js), [LAN installation ZIP](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.2/kinopult-0.1.0-beta.2.zip) and [SHA256SUMS](https://andrei-s96s.github.io/kinopult/v0.1.0-beta.2/SHA256SUMS) remain available. The fixed version URL remains available for rollback and predictable upgrades. Do not install both URLs at once. The separate /beta/kinopult.js channel currently serves the same beta. There is no stable release yet.
 
 ## Development
 
